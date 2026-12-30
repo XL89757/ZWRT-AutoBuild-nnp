@@ -4,7 +4,7 @@
 
 ## 当前配置
 
-- 上游：fxfall/ZWRT `nnp` 分支（每次构建实时拉取，整轮统一 commit）
+- 上游：fxfall/ZWRT `master` 分支（NNP 架构主线，2026-12-31 起上游仅保留该分支；每次构建实时拉取，整轮统一 commit）
 - 代理：仅 OpenClash（LuCI「服务 → OpenClash」），内置 Mihomo(Meta) 内核；`vernesong/OpenClash` core 分支 `master/meta/clash-linux-arm64.tar.gz` 预编译内核随固件内置到 `/etc/openclash/core/clash_meta`，刷机后离线可直接启动
 - 主题：Lusion（默认，玻璃拟态风格；每次编译同步 `cheneylaw/luci-theme-lusion` `main` 最新，build-info.txt 记录 `LUSION_SHA`；不可用时自动降级系统默认 bootstrap/argon）
 - 中文界面与基础工具：`luci`、`luci-i18n-base-zh-cn`、`luci-i18n-firewall-zh-cn`、`luci-app-ttyd`、`curl`、`ca-bundle`

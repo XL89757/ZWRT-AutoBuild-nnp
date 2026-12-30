@@ -1,8 +1,8 @@
-# ZWRT 光猫固件自动编译（nnp 分支）
+# ZWRT 光猫固件自动编译（master 分支 · NNP 架构）
 
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的**纯配置编译仓库**：不持有上游源码副本，每次构建实时拉取上游，按机型矩阵并行编译，产物发布到本仓库 Releases。
 
-**编译固定追踪上游 `nnp` 分支**（自研开源 NNP 裸机微码卸载栈，测试与前沿验证线；日常稳定版请使用主仓库 `ZWRT-AutoBuild` 的 `next` 分支）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**：
+**编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**：
 - **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 额外包含 `luci-app-zte-fttr`（FTTR 下行与光拓扑管理）
 - **精简版（lite）**：在全插件版基础上移除 IPTV 三件套（`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen`、`luci-app-zte-fttr` + `zte-fttrd` 与 **`zmeshd` / `luci-app-zmesh`**（共 8 项；Mesh 主控与 FTTR 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）
 
@@ -24,7 +24,7 @@
 - **编译顺序（长久有效）**：先编译全部 **lite 精简版**，再编译全部 **full 全插件版**；机型严格按 **G7615 → G7615V2 → F7005TV3** 排序（由 `prepare` 阶段固定矩阵顺序，不依赖 `targets.conf` 行序）
 - **并行**：3 机型 × 2 变体共 6 项矩阵，最多 3 项并行（即 3 个 lite 先并行启动，随后 3 个 full 启动），单项失败不影响其他项（`fail-fast: false`）
 - **源码一致性**：`prepare` 阶段先解析本轮唯一上游 commit，6 项构建全部强制 checkout 该 commit，避免长编译期间上游推进导致同批固件源码不一致
-- **实时源码**：固定追踪 `fxfall/ZWRT` 的 `nnp` 分支，每次 `git clone --depth 1 --branch nnp` 拉取当次最新 commit 并记录 SHA
+- **实时源码**：固定追踪 `fxfall/ZWRT` 的 `master` 分支，每次 `git clone --depth 1 --branch master` 拉取当次最新 commit 并记录 SHA
 - **插件校验**：编译前逐包校验，包名写错约 10 分钟内 `::error::` 退出，不会白等一小时
 - **产物**：每机型产出 full / lite 两套 `*-squashfs-sysupgrade.bin` 与 `*-initramfs.itb`（文件名以 `-full` / `-lite` 区分），各附 `SHA256SUMS-full.txt` / `SHA256SUMS-lite.txt`、`packages-<机型>-<变体>.txt`、`build-info-<机型>-<变体>.txt`
 - **Release**：每机型 1 个 Release，包含 full + lite 两套固件（共 10 个资产）；tag 格式 `<机型>-<yymmdd-HHMM>`，**每机型自动只保留最近 2 次**，更早的连同 tag 一起删除
@@ -116,13 +116,13 @@ ZWRT-AutoBuild-nnp/
 
 **加机型**：在 [`targets.conf`](targets.conf) 加一行 `device_id|中文名|SoC|产物前缀`，`device_id` 必须与上游 `define Device/<名字>` 完全一致。写错会在「写入基础配置」步骤报 `机型未生效`。
 
-**固定上游版本**：手动触发时填 `upstream_ref` 为某个 commit（默认 `nnp` 跟随最新）。
+**固定上游版本**：手动触发时填 `upstream_ref` 为某个 commit（默认 `master` 跟随最新）。
 
 ## 手动触发
 
 Actions → `Build ZWRT Firmware` → `Run workflow`：
 
-- `upstream_ref`：上游 ref，默认 `nnp`
+- `upstream_ref`：上游 ref，默认 `master`
 - `release`：是否发布 Release
 - `check_only`：只校验配置不编译（约 10 分钟，验证包名用）
 - `baseline`：基准版本开关（设为 true 时 Release 说明只写当前固件介绍，不写历史变更记录；默认 false，从下一次编译起自动记录历史变更）
