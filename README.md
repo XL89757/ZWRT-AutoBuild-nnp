@@ -4,7 +4,7 @@
 
 **编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**：
 - **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 额外包含 `luci-app-zte-fttr`（FTTR 下行与光拓扑管理）
-- **精简版（lite）**：在全插件版基础上移除 IPTV 三件套（`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen`、`luci-app-zte-fttr` + `zte-fttrd` 与 **`zmeshd` / `luci-app-zmesh`**（共 8 项；Mesh 主控与 FTTR 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）
+- **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen`、`luci-app-zte-fttr` + `zte-fttrd` 与 **`zmeshd` / `luci-app-zmesh`**（共 9 项；Mesh 主控、FTTR 与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）
 
 上游板级 `DEVICE_PACKAGES` 默认携带的 `prplmesh` / `prplmesh-helper` 已通过 `plugins.conf` 强制关闭，由 `zmeshd` 替代（避免两套 IEEE 1905.1 控制面并存）。两套均默认使用 **Lusion 玻璃拟态主题**（每次编译自动同步 [cheneylaw/luci-theme-lusion](https://github.com/cheneylaw/luci-theme-lusion) `main` 最新）。
 
@@ -48,7 +48,7 @@ ZWRT-AutoBuild-nnp/
 
 ## 内置插件（完整清单）
 
-全插件版（full）清单的唯一数据源是 [`plugins.conf`](plugins.conf) + 机型专属 `plugins-<机型>.conf` + [`packages.extra.conf`](packages.extra.conf)；精简版（lite）在此基础上按 [`plugins-lite.exclude.conf`](plugins-lite.exclude.conf) 剔除 8 项（IPTV 三件套、`luci-app-lumen`、`luci-app-zte-fttr`、`zte-fttrd`、`zmeshd`、`luci-app-zmesh`）。所有 `luci-app-*` 均带 LuCI 管理界面。当前 full 版内置如下：
+全插件版（full）清单的唯一数据源是 [`plugins.conf`](plugins.conf) + 机型专属 `plugins-<机型>.conf` + [`packages.extra.conf`](packages.extra.conf)；精简版（lite）在此基础上按 [`plugins-lite.exclude.conf`](plugins-lite.exclude.conf) 剔除 9 项（IPTV 全套含 `luci-app-zte-iptv`、`luci-app-lumen`、`luci-app-zte-fttr`、`zte-fttrd`、`zmeshd`、`luci-app-zmesh`）。所有 `luci-app-*` 均带 LuCI 管理界面。当前 full 版内置如下：
 
 | 类别 | 插件 / 包 | 来源 | 说明 |
 |---|---|---|---|
@@ -63,7 +63,7 @@ ZWRT-AutoBuild-nnp/
 | IPTV/媒体 | `xupnpd` | 上游 packages feed（源码 `clark15b/xupnpd`） | 轻量 DLNA/UPnP 媒体服务器，配合 `luci-app-zte-iptv` 把 IPTV 组播/单播经 udpxy 转成内网可播放的流；依赖 `liblua + libopenssl` |
 | IPTV/媒体 | `luci-app-xupnpd` | `Kuron88/luci-app-xupnpd`（main） | XUPnPD 的 LuCI 管理界面（"服务 → XUPNP IPTV"），可开关服务、编辑 M3U 列表、跳转自带 web 页面（端口 4044） |
 | IPTV/媒体 | `luci-app-udpxy` | 上游 luci feed | 组播转 HTTP 单播，与 IPTV / XUPnPD 配套 |
-| ZTE 功能 | `luci-app-zte-iptv` | 上游 `package/zte` | IPTV 组播/桥接管理 |
+| ZTE 功能（仅 full） | `luci-app-zte-iptv` | 上游 `package/zte` | IPTV 组播/桥接管理（lite 精简版在 `plugins-lite.exclude.conf` 中剔除） |
 | ZTE 功能（G7615V2 / G7615 full 专属） | `luci-app-zte-fttr` | 上游 `package/zte` | FTTR 下行与光拓扑管理（依赖 `zte-fttrd`，lite 精简版剔除 `luci-app-zte-fttr` 与 `zte-fttrd`；上游 G7615V2 板级默认带这两个包，lite 显式 `not set` 关闭） |
 | ZTE 功能 | `luci-app-zte-pon` | 上游 `package/zte` | ZX279133 原生 PON v3.0 光链路/光功率管理 |
 | ZTE 功能 | `luci-app-zte-sqm` | 上游 `package/zte` | ZX279133/279132 NPU 硬件 SQM v6.1 限速（依赖 `sqm-npu-policy`） |

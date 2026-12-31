@@ -721,7 +721,8 @@ jobs:
                   itbs = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-%s.itb" % variant)]
                   out.append("  - **%s**：`%s`、`%s`（共 %d 项插件，清单见 `packages-%s-%s.txt`）\n"
                              % (vlabel, bins[0], itbs[0], len(pkgs[variant]), device, variant))
-              out.append("\n> 变体说明：**full 全插件版**含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，默认关闭保护）；**lite 精简版不含 zmeshd / luci-app-zmesh**。上游板级默认包 `prplmesh` / `prplmesh-helper` 已强制关闭，由 zmeshd 替代。\n")
+              lite_removed_txt = ", ".join("`%s`" % x for x in excludes) if excludes else "无"
+              out.append("\n> 变体说明：**full 全插件版**保留全部插件（含 Mesh 主控 `zmeshd` + `luci-app-zmesh`、IPTV 全套与 FTTR 管理；Mesh 首次启动默认关闭保护）；**lite 精简版不含**：%s。上游板级默认包 `prplmesh` / `prplmesh-helper` 已强制关闭，由 zmeshd 替代。\n" % lite_removed_txt)
               out.append("\n刷机：sysupgrade.bin 用于系统内升级；initramfs.itb 用于 U-Boot 首次刷入/救砖。刷前务必备份原厂固件。\n")
               if oaf_sha:
                   out.append("\n> **SQM 应用识别**：已内置 ZOAF v2 外部规则库 `/etc/sqm-npu/oaf.db`（M-OS 26.12.08，887 应用 / 1466 条域名规则 / 16 分类，SHA256 `%s`），刷机即用，无需手动上传；可在 LuCI「网络 → ZTE SQM → 规则中心」替换或补充 `custom_oaf.cfg`。\n" % oaf_sha)
@@ -767,8 +768,9 @@ jobs:
                       out.append("\n> **电信/联通通用**：同一 `zte_g7615v2` profile 与 DTS，电信版（原厂 V3.0.0P1N7）已实机完整五步刷机验证通过，联通版（V3.0.5P1N25）分区与引导结构一致；严禁刷写 `mtd0`（u-boot）。\n")
                       out.append("\n> **本地补丁（上游 issue #414）**：G7615V2 电信版（vid=77）DTS 灯位修正，按社区实机验证将电源灯改为 `gpio1.6`、无线灯改为 `gpio1.13`、WPS 灯改为 `gpio0.6`。\n")
               else:
-                  # 对比上一版本（按 full 变体清单与上游 SHA）
+                  # 对比上一版本（按 full / lite 变体清单与上游 SHA）
                   added, removed = [], []
+                  lite_added, lite_removed = [], []
                   prev_sha = ""
                   pdir = "prev-" + device
                   os.makedirs(pdir, exist_ok=True)
@@ -776,11 +778,17 @@ jobs:
                       subprocess.run(["gh", "release", "download", prev, "--repo", repo,
                                       "--pattern", "packages-%s-full.txt" % device,
                                       "--pattern", "build-info-%s-full.txt" % device,
+                                      "--pattern", "packages-%s-lite.txt" % device,
+                                      "--pattern", "build-info-%s-lite.txt" % device,
                                       "--dir", pdir, "--clobber"], check=True)
                       old_pkgs = [l.strip() for l in open(os.path.join(pdir, "packages-%s-full.txt" % device), encoding="utf-8")
                                   if l.strip() and not l.strip().startswith("#")]
                       added = sorted(set(pkgs["full"]) - set(old_pkgs))
                       removed = sorted(set(old_pkgs) - set(pkgs["full"]))
+                      old_lite = [l.strip() for l in open(os.path.join(pdir, "packages-%s-lite.txt" % device), encoding="utf-8")
+                                  if l.strip() and not l.strip().startswith("#")]
+                      lite_added = sorted(set(pkgs["lite"]) - set(old_lite))
+                      lite_removed = sorted(set(old_lite) - set(pkgs["lite"]))
                       for line in open(os.path.join(pdir, "build-info-%s-full.txt" % device), encoding="utf-8"):
                           if line.startswith("UPSTREAM_SHA="):
                               prev_sha = line.strip().split("=", 1)[1]
@@ -796,7 +804,7 @@ jobs:
                           print("::warning::查询上游提交差异失败:", e)
 
                   out.append("\n---\n\n## 本次变更（相对 %s）\n\n" % prev)
-                  if not added and not removed and not commits:
+                  if not added and not removed and not lite_added and not lite_removed and not commits:
                       out.append("与上次编译无更改内容。\n")
                   else:
                       if commits:
@@ -805,8 +813,10 @@ jobs:
                               out.append("  %d. %s\n" % (idx, msg.replace("\n", " ").strip()))
                       else:
                           out.append("- 上游源码未变化\n")
-                      out.append("- 插件新增：%s\n" % (", ".join("`%s`" % p for p in added) if added else "无"))
-                      out.append("- 插件移除：%s\n" % (", ".join("`%s`" % p for p in removed) if removed else "无"))
+                      out.append("- full 插件新增：%s\n" % (", ".join("`%s`" % p for p in added) if added else "无"))
+                      out.append("- full 插件移除：%s\n" % (", ".join("`%s`" % p for p in removed) if removed else "无"))
+                      out.append("- lite 插件新增：%s\n" % (", ".join("`%s`" % p for p in lite_added) if lite_added else "无"))
+                      out.append("- lite 插件移除：%s\n" % (", ".join("`%s`" % p for p in lite_removed) if lite_removed else "无"))
 
               with open(os.path.join(out_dir, "release-notes.md"), "w", encoding="utf-8") as f:
                   f.write("".join(out))
