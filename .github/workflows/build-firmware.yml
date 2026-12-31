@@ -172,7 +172,7 @@ jobs:
           echo "UPSTREAM_SHA=$(git rev-parse HEAD)" | tee -a "$GITHUB_ENV"
           echo "UPSTREAM_REF_USED=$(git rev-parse --abbrev-ref HEAD || echo detached)" | tee -a "$GITHUB_ENV"
 
-      - name: 注入 G7615V2 电信版灯位修正（上游 issue #414）
+      - name: 注入 G7615V2 电信版灯位修正（上游 issue #414；上游 #841 已合入时自动跳过）
         if: ${{ matrix.device == 'zte_g7615v2' }}
         run: |
           set -euo pipefail
@@ -180,12 +180,15 @@ jobs:
           p = "zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts"
           s = open(p, encoding="utf-8").read()
           # 电信版（vid=77）实测灯位：电源 gpio1.6、无线 gpio1.13、WPS gpio0.6
-          # 上游 DTS 沿用联通版定义（电源/无线互换、WPS 引脚无灯），见 fxfall/ZWRT#414
+          # fxfall/ZWRT#841 已在上游 master 正式修复；此处仅对旧上游保留兜底，避免重复替换导致失败
           subs = [
               ("led_power: led-power {", "gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;", "gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;"),
               ("led-wlan {", "gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;", "gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;"),
               ("led-wps {", "gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;", "gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;"),
           ]
+          if all(new in s[s.index(head):s.index(head) + 300] for head, old, new in subs):
+              print("上游已包含 G7615V2 电信版灯位修正（#841），跳过本地 #414 补丁")
+              raise SystemExit(0)
           for head, old, new in subs:
               i = s.index(head)
               j = s.index(old, i)
@@ -766,7 +769,7 @@ jobs:
                       out.append("Mesh 主控：`zmeshd` + `luci-app-zmesh` **仅 full 全插件版提供**（LuCI「网络 → Mesh Network」可见可配置，支持 ZTE FTTR / RoomPON 纳管；首次启动由 `91_zmesh_default_off` 默认关闭，不改写现有 Wi-Fi，需时在界面启用）。**精简版 lite 不含 zmeshd / luci-app-zmesh**（见上方移除清单）。\n")
                   if device == "zte_g7615v2":
                       out.append("\n> **电信/联通通用**：同一 `zte_g7615v2` profile 与 DTS，电信版（原厂 V3.0.0P1N7）已实机完整五步刷机验证通过，联通版（V3.0.5P1N25）分区与引导结构一致；严禁刷写 `mtd0`（u-boot）。\n")
-                      out.append("\n> **本地补丁（上游 issue #414）**：G7615V2 电信版（vid=77）DTS 灯位修正，按社区实机验证将电源灯改为 `gpio1.6`、无线灯改为 `gpio1.13`、WPS 灯改为 `gpio0.6`。\n")
+                      out.append("\n> **G7615V2 灯位**：电信版（vid=77）电源 `gpio1.6`、无线 `gpio1.13`、WPS `gpio0.6`，上游 #841 已正式合入（原 #414 本地补丁仅作旧版兜底，已自动跳过）。\n")
               else:
                   # 对比上一版本（按 full / lite 变体清单与上游 SHA）
                   added, removed = [], []
