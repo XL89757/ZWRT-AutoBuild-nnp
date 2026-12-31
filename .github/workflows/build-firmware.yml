@@ -702,7 +702,7 @@ jobs:
                   pkgs[variant] = [l.strip() for l in open(pf, encoding="utf-8")
                                    if l.strip() and not l.strip().startswith("#")]
                   bf = os.path.join(out_dir, "build-info-%s-%s.txt" % (device, variant))
-                  info[variant] = dict(l.split("=", 1) for l in open(bf, encoding="utf-8") if "=" in l)
+                  info[variant] = dict(l.strip().split("=", 1) for l in open(bf, encoding="utf-8") if "=" in l)
 
               sha = info["full"].get("UPSTREAM_SHA", "")
               lusion_sha = info["full"].get("LUSION_SHA", "")[:12]
