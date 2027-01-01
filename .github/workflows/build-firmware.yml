@@ -38,7 +38,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 一次性跳过 2027-01-01 14:26（UTC 06:26）定时编译，避免与手动触发的 53094905522 排队重复；
+  # 仅命中该次 schedule，其余定时与手动触发不受影响，无需事后改回。
   prepare:
+    if: >-
+      !(github.event_name == 'schedule' &&
+        github.event.schedule == '26 6 * * *' &&
+        startsWith(github.run_started_at, '2027-01-01T'))
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
