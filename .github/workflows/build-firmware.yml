@@ -234,8 +234,9 @@ jobs:
           # 取最快且 HTTP 200 的源写入 deb822 配置；同时移除 apt-mirrors.txt，
           # 防止 mirrorlist 把 archive.ubuntu.com 重定向回慢的 azure 源。
           pick_fastest_apt_mirror() {
-            local exclude="${1:-}" uri probe speed code sp_int
-            local best_uri="" best_speed=0
+            skip_uri="${1:-}"
+            best_uri=""
+            best_speed=0
             echo "::group::自动测速选择最快 Ubuntu apt 源"
             for uri in \
               "http://archive.ubuntu.com/ubuntu" \
@@ -244,20 +245,24 @@ jobs:
               "http://mirrors.ocf.berkeley.edu/ubuntu" \
               "http://mirror.cs.uchicago.edu/ubuntu" \
               "http://mirrors.mit.edu/ubuntu"; do
-              [ "$uri" = "$exclude" ] && continue
+              if [ "$uri" = "$skip_uri" ]; then continue; fi
               probe="${uri}/dists/noble/main/binary-amd64/Packages.gz"
-              read -r speed code < <(curl -fsSL --max-time 12 --connect-timeout 5 -o /dev/null -w '%{speed_download} %{http_code}' "$probe" 2>/dev/null || echo "0 000")
-              sp_int=${speed%%.*}
+              echo "  探测 ${uri} ..."
+              res="$(curl -fsSL --max-time 12 --connect-timeout 5 -o /dev/null -w '%{speed_download} %{http_code}' "$probe" 2>/dev/null || true)"
+              speed="${res%% *}"
+              code="${res##* }"
+              case "$speed" in ''|*[!0-9.]*) speed=0;; esac
+              sp_int="${speed%%.*}"
               if [ "${code:-000}" = "200" ] && [ "$sp_int" -gt 0 ]; then
-                printf '  候选源 %-45s %8.1f kB/s\n' "$uri" "$(awk -v s="$speed" 'BEGIN{print s/1024}')"
+                echo "  候选源 ${uri}: $((sp_int / 1024)) kB/s"
                 if [ "$sp_int" -gt "$best_speed" ]; then best_speed=$sp_int; best_uri=$uri; fi
               else
-                printf '  候选源 %-45s 不可用 (HTTP %s)\n' "$uri" "${code:-000}"
+                echo "  候选源 ${uri}: 不可用 (HTTP ${code:-000})"
               fi
             done
             if [ -z "$best_uri" ]; then
-              echo "::warning::候选源测速全部失败，回退 ${exclude:-http://archive.ubuntu.com/ubuntu}"
-              best_uri="${exclude:-http://archive.ubuntu.com/ubuntu}"
+              echo "::warning::候选源测速全部失败，回退 ${skip_uri:-http://archive.ubuntu.com/ubuntu}"
+              best_uri="${skip_uri:-http://archive.ubuntu.com/ubuntu}"
             fi
             sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<< "$(
               printf '%s\n' \
@@ -274,7 +279,7 @@ jobs:
                 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg'
             )"
             sudo rm -f /etc/apt/apt-mirrors.txt
-            echo "选定最快 apt 源：${best_uri}（$(awk -v s="$best_speed" 'BEGIN{printf "%.1f", s/1024}') kB/s）"
+            echo "选定最快 apt 源：${best_uri}（$((best_speed / 1024)) kB/s）"
             echo "::endgroup::"
             APT_URI="$best_uri"
           }
