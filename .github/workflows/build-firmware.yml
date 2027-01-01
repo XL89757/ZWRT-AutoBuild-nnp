@@ -487,7 +487,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p zwrt/files/lib/firmware/zte
-          tar -xzf ../cfg/files/g7615-fpga/g7615-fpga-all3.tar.gz -C zwrt/files/lib/firmware/zte
+          tar -xzf cfg/files/g7615-fpga/g7615-fpga-all3.tar.gz -C zwrt/files/lib/firmware/zte
           python3 - <<'PY'
           import hashlib, os
           expect = {
