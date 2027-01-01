@@ -156,6 +156,14 @@ jobs:
       CCACHE_COMPILERCHECK: 'content'
 
     steps:
+      - name: 记录编译开始时间
+        # 2027-01-01 用户要求：在产物里写明编译时间；此处记录 job 实际起止时刻与耗时，
+        # 供 build-info-*.txt 与 Release Notes 输出，全部为北京时间（Asia/Shanghai, UTC+8）
+        run: |
+          set -euo pipefail
+          echo "BUILD_START_TS=$(date +%s)" >> "$GITHUB_ENV"
+          echo "BUILD_STARTED_AT=$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S +0800')" >> "$GITHUB_ENV"
+
       - name: 检出本配置仓库
         uses: actions/checkout@v5
         with:
@@ -729,6 +737,18 @@ jobs:
           # 两套变体的原始文件名相同，按 -full / -lite 重命名以在同一 Release 中共存
           cp "$BIN" "$DEST/$(basename "$BIN" .bin)-${VARIANT}.bin"
           cp "$ITB" "$DEST/$(basename "$ITB" .itb)-${VARIANT}.itb"
+          # 编译时间说明（北京时间，精确到秒）：写入 build-info 后再生成 SHA256SUMS
+          BUILD_FINISHED_TS=$(date +%s)
+          BUILD_FINISHED_AT="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S +0800')"
+          BUILD_DURATION_SEC=$((BUILD_FINISHED_TS - ${BUILD_START_TS:-BUILD_FINISHED_TS}))
+          BUILD_DURATION="$((BUILD_DURATION_SEC / 60))m$((BUILD_DURATION_SEC % 60))s"
+          {
+            echo "BUILD_STARTED_AT=${BUILD_STARTED_AT:-}"
+            echo "BUILD_FINISHED_AT=${BUILD_FINISHED_AT}"
+            echo "BUILD_DURATION_SEC=${BUILD_DURATION_SEC}"
+            echo "BUILD_DURATION=${BUILD_DURATION}"
+            echo "GITHUB_RUN_ID=${GITHUB_RUN_ID:-}"
+          } >> "build-info-${DEVICE}-${VARIANT}.txt"
           cp "packages-${DEVICE}-${VARIANT}.txt" "build-info-${DEVICE}-${VARIANT}.txt" "$DEST/"
           cd "$DEST"
           sha256sum * > "SHA256SUMS-${VARIANT}.txt"
@@ -820,14 +840,21 @@ jobs:
               out = []
               out.append("## %s (%s)\n\n" % (labels[device], device))
               out.append("- 源码：fxfall/ZWRT @ %s (`%s`)\n" % (upstream_ref, sha))
-              out.append("- 编译时间：%s (Asia/Shanghai)\n" % stamp)
+              started_list = [info[v].get("BUILD_STARTED_AT", "") for v in variants
+                              if info[v].get("BUILD_STARTED_AT")]
+              first_start = min(started_list) if started_list else stamp
+              out.append("- 编译时间：%s (Asia/Shanghai，批次 `%s`)\n" % (first_start, stamp))
               out.append("- 本版提供 **%d 个固件**（同一机型、不同插件集，任选其一刷入）：\n\n" % len(variants))
               for variant, vlabel in [("full", "全插件版 full"), ("lite", "精简版 lite")]:
                   if variant not in variants: continue
                   bins = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-%s.bin" % variant)]
                   itbs = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-%s.itb" % variant)]
-                  out.append("  - **%s**：`%s`、`%s`（共 %d 项插件，清单见 `packages-%s-%s.txt`）\n"
-                             % (vlabel, bins[0], itbs[0], len(pkgs[variant]), device, variant))
+                  bstart = info[variant].get("BUILD_STARTED_AT", "")
+                  bfin = info[variant].get("BUILD_FINISHED_AT", "")
+                  bdur = info[variant].get("BUILD_DURATION", "")
+                  tnote = ("，编译 %s → %s（耗时 %s）" % (bstart, bfin, bdur)) if (bstart and bfin and bdur) else ""
+                  out.append("  - **%s**：`%s`、`%s`（共 %d 项插件，清单见 `packages-%s-%s.txt`%s）\n"
+                             % (vlabel, bins[0], itbs[0], len(pkgs[variant]), device, variant, tnote))
               lite_removed_txt = ", ".join("`%s`" % x for x in excludes) if excludes else "无"
               if full_enabled:
                   out.append("\n> 变体说明：**full 全插件版**保留全部插件（含 Mesh 主控 `zmeshd` + `luci-app-zmesh`、IPTV 全套与 FTTR 管理；Mesh 首次启动默认关闭保护）；**lite 精简版不含**：%s。上游板级默认包 `prplmesh` / `prplmesh-helper` 已强制关闭，由 zmeshd 替代。\n" % lite_removed_txt)
@@ -836,6 +863,7 @@ jobs:
               if "adguardhome" in info["lite"].get("DISABLED_PACKAGES", ""):
                   out.append("\n> **机型精简说明**：%s 的 lite 额外关闭 AdGuard Home 去广告（`adguardhome` / `luci-app-adguardhome`），其余插件与通用精简版一致（详见 `packages-%s-lite.txt`）。\n" % (labels[device], device))
               out.append("\n刷机：sysupgrade.bin 用于系统内升级；initramfs.itb 用于 U-Boot 首次刷入/救砖。刷前务必备份原厂固件。\n")
+              out.append("\n> **编译时间说明**：以上时间均为北京时间（Asia/Shanghai，UTC+8）；批次 `%s` 为任务发起时刻，各固件起止时刻与耗时（含依赖安装、源码下载与打包）详见对应 `build-info-%s-*.txt` 的 `BUILD_STARTED_AT` / `BUILD_FINISHED_AT` / `BUILD_DURATION` 字段。\n" % (stamp, device))
               if oaf_sha:
                   out.append("\n> **SQM 应用识别**：已内置 ZOAF v2 外部规则库 `/etc/sqm-npu/oaf.db`（M-OS 26.12.08，887 应用 / 1466 条域名规则 / 16 分类，SHA256 `%s`），刷机即用，无需手动上传；可在 LuCI「网络 → ZTE SQM → 规则中心」替换或补充 `custom_oaf.cfg`。\n" % oaf_sha)
               if any("adguardhome" in pkgs[v] for v in variants):
