@@ -477,6 +477,45 @@ jobs:
               f.write("OAF_DB_SHA=%s\n" % sha)
           PY
 
+      - name: 仅 G7615 内置 OEM FPGA bitstream（三候选按板载芯片自动匹配）
+        # 2027-01-01 用户提供 g7615-fpga-all3.tar.gz（Xilinx XC7A100T / 紫光同创 PG2L100H / PG2L100H-5 三种候选）。
+        # 上游 kmod-zte-zx279132-fpga 驱动按 /lib/firmware/zte/fpga_firmware*.bin 依次试探，
+        # 仅当 bitstream 与板载 FPGA 匹配、SPI 版本/初始化寄存器就绪且 0x4400 光发射关闭时才判定 ready；
+        # 全部失败则保持 FPGA 复位并强制关断 1490nm 激光，不会误烧/死机。
+        # 仅 zte_g7615（ZX279132 + 外挂 FPGA）注入；G7615V2（ZX279201 ASIC）与 F7005TV3 严禁注入。
+        if: ${{ matrix.device == 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          mkdir -p zwrt/files/lib/firmware/zte
+          tar -xzf ../cfg/files/g7615-fpga/g7615-fpga-all3.tar.gz -C zwrt/files/lib/firmware/zte
+          python3 - <<'PY'
+          import hashlib, os
+          expect = {
+            "fpga_firmware.bin": (3825788, "887b2c80aebcf624c77925ed047aaf30779729cad6ad0d832a436ed71f4d6706"),
+            "fpga_firmware_zg.bin": (3789476, "fcf018af2582e83d19a56c2107a320d3cc4a9897491357b830a956ee4ac114d1"),
+            "fpga_firmware_zg_5.bin": (3789476, "4224a46d6279e89a5b361559e0eebeeebafd8f802cdacd7fbda707c3c5800696"),
+          }
+          base = "zwrt/files/lib/firmware/zte"
+          for name, (size, sha) in expect.items():
+              p = os.path.join(base, name)
+              assert os.path.isfile(p), "missing %s" % p
+              b = open(p, "rb").read()
+              assert len(b) == size, "%s size %d != %d" % (name, len(b), size)
+              got = hashlib.sha256(b).hexdigest()
+              assert got == sha, "%s sha256 %s != %s" % (name, got, sha)
+              print("OK FPGA bitstream %s %d B SHA256=%s" % (name, size, sha))
+          PY
+          echo "G7615_FPGA_INJECTED=true" >> "$GITHUB_ENV"
+
+      - name: 确认非 G7615 机型未注入 FPGA bitstream
+        if: ${{ matrix.device != 'zte_g7615' }}
+        run: |
+          set -euo pipefail
+          if find zwrt/files -type f -name 'fpga_firmware*.bin' | grep -q .; then
+            echo "::error::${DEVICE} 无外挂 FPGA，禁止注入 G7615 OEM bitstream"; exit 1
+          fi
+          echo "OK ${DEVICE} 未注入任何 FPGA bitstream"
+
       - name: 写入基础配置 + 应用插件清单并逐个校验（${{ matrix.variant_label }}）
         run: |
           set -euo pipefail
@@ -670,7 +709,15 @@ jobs:
                   echo "::error::${DEVICE} / ${VARIANT} 必须包含 FTTR/FPGA 包 ${pkg}"; exit 1;
                 }
               done
-              echo "OK FTTR 归属校验通过（${DEVICE} / ${VARIANT}：FPGA + zte-fttrd + luci-app-zte-fttr）"
+              [ "${G7615_FPGA_INJECTED:-false}" = "true" ] || {
+                echo "::error::${DEVICE} 缺少 OEM FPGA bitstream（三候选）"; exit 1;
+              }
+              for n in fpga_firmware.bin fpga_firmware_zg.bin fpga_firmware_zg_5.bin; do
+                [ -s "files/lib/firmware/zte/${n}" ] || {
+                  echo "::error::${DEVICE} 缺少 /lib/firmware/zte/${n}"; exit 1;
+                }
+              done
+              echo "OK FTTR 归属校验通过（${DEVICE} / ${VARIANT}：OEM FPGA 三候选 + kmod-zte-zx279132-fpga + zte-fttrd + luci-app-zte-fttr）"
               ;;
             zte_g7615v2)
               for pkg in kmod-zte-zx279201 zte-fttrd luci-app-zte-fttr; do
