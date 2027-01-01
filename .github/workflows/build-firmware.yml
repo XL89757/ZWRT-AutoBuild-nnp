@@ -417,6 +417,18 @@ jobs:
               echo "$line" >> /tmp/plugin-list.txt
             done < "$EXTRA"
           fi
+          # 机型专属精简版（仅 lite）：如 F7005TV3 lite 移除 AdGuard Home 的关闭清单，
+          # 合并顺序在通用与机型专属之后，'-' 项可覆盖前面的 =y；full 不读取此文件。
+          if [ "$VARIANT" = "lite" ]; then
+            EXTRA_LITE="../cfg/plugins-${DEVICE}-lite.conf"
+            if [ -f "$EXTRA_LITE" ]; then
+              while IFS= read -r line || [ -n "$line" ]; do
+                [ -z "$line" ] && continue
+                case "$line" in \#*) continue;; esac
+                echo "$line" >> /tmp/plugin-list.txt
+              done < "$EXTRA_LITE"
+            fi
+          fi
 
           # 精简版（lite）：按 plugins-lite.exclude.conf 剔除指定包，其余与 full 完全一致
           if [ "$VARIANT" = "lite" ]; then
@@ -747,6 +759,8 @@ jobs:
                   out.append("\n> 变体说明：**full 全插件版**保留全部插件（含 Mesh 主控 `zmeshd` + `luci-app-zmesh`、IPTV 全套与 FTTR 管理；Mesh 首次启动默认关闭保护）；**lite 精简版不含**：%s。上游板级默认包 `prplmesh` / `prplmesh-helper` 已强制关闭，由 zmeshd 替代。\n" % lite_removed_txt)
               else:
                   out.append("\n> 变体说明：**本阶段暂停 full 全插件版产出，仅提供 lite 精简版**（北京时间 2027-01-21 00:00 起自动恢复 full + lite）；**lite 精简版不含**：%s。\n" % lite_removed_txt)
+              if "adguardhome" in info["lite"].get("DISABLED_PACKAGES", ""):
+                  out.append("\n> **机型精简说明**：%s 的 lite 额外关闭 AdGuard Home 去广告（`adguardhome` / `luci-app-adguardhome`），其余插件与通用精简版一致（详见 `packages-%s-lite.txt`）。\n" % (labels[device], device))
               out.append("\n刷机：sysupgrade.bin 用于系统内升级；initramfs.itb 用于 U-Boot 首次刷入/救砖。刷前务必备份原厂固件。\n")
               if oaf_sha:
                   out.append("\n> **SQM 应用识别**：已内置 ZOAF v2 外部规则库 `/etc/sqm-npu/oaf.db`（M-OS 26.12.08，887 应用 / 1466 条域名规则 / 16 分类，SHA256 `%s`），刷机即用，无需手动上传；可在 LuCI「网络 → ZTE SQM → 规则中心」替换或补充 `custom_oaf.cfg`。\n" % oaf_sha)
