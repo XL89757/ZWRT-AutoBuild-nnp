@@ -557,9 +557,9 @@ jobs:
               case "$line" in \#*) continue;; esac
               echo "$line" >> /tmp/lite-excludes.txt
               sed -i "/^${line}$/d" /tmp/plugin-list.txt
-              # 显式写入 not set：部分包会被上游板级 DEVICE_PACKAGES 默认置 y
-              # （如 G7615V2 板级现默认带 luci-app-zte-fttr / zte-fttrd），
+              # 显式写入 not set：部分包会被上游板级 DEVICE_PACKAGES 默认置 y，
               # 仅从插件清单删除不足以关闭，必须显式禁用来覆盖 Kconfig 默认值。
+              # FTTR（luci-app-zte-fttr / zte-fttrd）已移出本清单，lite 版同样保留。
               echo "# CONFIG_PACKAGE_${line} is not set" >> .config
             done < ../cfg/plugins-lite.exclude.conf
             echo "精简版已剔除 $(wc -l < /tmp/lite-excludes.txt) 项: $(tr '\n' ' ' < /tmp/lite-excludes.txt)"
@@ -658,6 +658,41 @@ jobs:
             echo "::error::机型 ${DEVICE} 未生效，检查 targets.conf 中的 device_id 是否与上游 define Device 一致"; exit 1;
           }
           echo "OK 机型 ${DEVICE} / ${VARIANT_LABEL} 已生效"
+
+          # FTTR 硬件归属硬校验（以 make defconfig 后的 .config 为准，防止误编入/漏编入）：
+          #  zte_g7615    = ZX279132 + 外挂 FPGA（Xilinx XC7A100T / 紫光同创 PG2L100H），FTTR mini-OLT
+          #  zte_g7615v2  = ZX279133 + ZX279201 ASIC，下行 FTTR 由 ASIC 实现，无外挂 FPGA
+          #  zte_f7005tv3 = ZX279133 非 FTTR 10G-EPON ONU，严禁编入任何 FTTR/FPGA 包
+          case "$DEVICE" in
+            zte_g7615)
+              for pkg in kmod-zte-zx279132-fpga zte-fttrd luci-app-zte-fttr; do
+                grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || {
+                  echo "::error::${DEVICE} / ${VARIANT} 必须包含 FTTR/FPGA 包 ${pkg}"; exit 1;
+                }
+              done
+              echo "OK FTTR 归属校验通过（${DEVICE} / ${VARIANT}：FPGA + zte-fttrd + luci-app-zte-fttr）"
+              ;;
+            zte_g7615v2)
+              for pkg in kmod-zte-zx279201 zte-fttrd luci-app-zte-fttr; do
+                grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || {
+                  echo "::error::${DEVICE} / ${VARIANT} 必须包含 FTTR/ASIC 包 ${pkg}"; exit 1;
+                }
+              done
+              if grep -q '^CONFIG_PACKAGE_kmod-zte-zx279132-fpga=y$' .config; then
+                echo "::error::${DEVICE} 无外挂 FPGA，不应编入 kmod-zte-zx279132-fpga"; exit 1;
+              fi
+              echo "OK FTTR 归属校验通过（${DEVICE} / ${VARIANT}：ZX279201 ASIC + zte-fttrd + luci-app-zte-fttr）"
+              ;;
+            zte_f7005tv3)
+              for pkg in kmod-zte-zx279132-fpga zte-fttrd luci-app-zte-fttr; do
+                if grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config; then
+                  echo "::error::${DEVICE} 非 FTTR 机型，不应编入 ${pkg}"; exit 1;
+                fi
+              done
+              echo "OK FTTR 归属校验通过（${DEVICE} / ${VARIANT}：无 FTTR/FPGA 包）"
+              ;;
+          esac
+
           # packages-*.txt 只记录正向编入的插件；- 前缀强制关闭项单列到 build-info 的 DISABLED_PACKAGES
           grep -v '^-' /tmp/plugin-list.txt > "packages-${DEVICE}-${VARIANT}.txt"
           echo "UPSTREAM_SHA=${UPSTREAM_SHA}" > "build-info-${DEVICE}-${VARIANT}.txt"
