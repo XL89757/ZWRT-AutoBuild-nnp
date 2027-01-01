@@ -53,6 +53,7 @@ jobs:
       check_only: ${{ steps.matrix.outputs.check_only }}
       full_enabled: ${{ steps.matrix.outputs.full_enabled }}
       upstream_sha: ${{ steps.upstream.outputs.sha }}
+      lusion_sha: ${{ steps.external.outputs.lusion_sha }}
     steps:
       - uses: actions/checkout@v5
       - name: 解析统一上游 commit（保证一轮内 6 项构建源码完全一致）
@@ -71,6 +72,20 @@ jobs:
           [ -n "$SHA" ] || { echo "::error::无法解析上游 ref=${REF}"; exit 1; }
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "::notice::本轮统一上游 commit ${SHA:0:12} (ref=${REF})"
+      - name: 统一锁定本轮外部主题 commit（保证同批三机型主题版本完全一致）
+        id: external
+        run: |
+          set -euo pipefail
+          # 与上游 SHA 同理：只在 prepare 解析一次 Lusion main 最新 commit，
+          # 所有 build 都 checkout 这个 SHA，避免并行构建跨越主题新提交导致同批固件版本不齐。
+          # 解析失败时输出空，由 build 回退到 packages.extra.conf 的 ref=main 与原有降级逻辑。
+          LUSION_SHA=$(git ls-remote https://github.com/cheneylaw/luci-theme-lusion.git refs/heads/main | awk '{print $1}' || true)
+          echo "lusion_sha=${LUSION_SHA}" >> "$GITHUB_OUTPUT"
+          if [ -n "$LUSION_SHA" ]; then
+            echo "::notice::本轮统一 Lusion 主题 commit ${LUSION_SHA:0:12}"
+          else
+            echo "::warning::无法解析 Lusion main HEAD，构建将回退 ref=main"
+          fi
       - name: 从 targets.conf 生成「机型 × 双变体」矩阵 + 时间戳
         id: matrix
         run: |
@@ -152,6 +167,7 @@ jobs:
       STAMP: ${{ needs.prepare.outputs.stamp }}
       UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
+      LUSION_REF: ${{ needs.prepare.outputs.lusion_sha }}
       DO_RELEASE: ${{ inputs.release || true }}
       CHECK_ONLY: ${{ inputs.check_only || false }}
       # ccache 编译缓存：6 个 job 共享同一上游 SHA，绝大多数 C/C++ 目标文件完全一致，
@@ -345,9 +361,24 @@ jobs:
           while IFS='|' read -r name url ref dest subdir excludes; do
             [ -z "${name:-}" ] && continue
             case "$name" in \#*) continue;; esac
-            echo "::group::拉取外部包 ${name} @ ${ref}"
+            # Lusion 主题优先使用 prepare 统一解析的 commit，保证同批三机型主题版本完全一致
+            PINNED=""
+            if [ "$name" = "luci-theme-lusion" ] && [ -n "${LUSION_REF:-}" ]; then
+              PINNED="$LUSION_REF"
+            fi
+            echo "::group::拉取外部包 ${name} @ ${PINNED:-${ref}}"
             rm -rf "/tmp/ext-${name}"
-            if ! git clone --depth 1 --branch "${ref}" "$url" "/tmp/ext-${name}"; then
+            if [ -n "$PINNED" ]; then
+              if ! git clone --depth 1 "$url" "/tmp/ext-${name}" || \
+                 ! (git -C "/tmp/ext-${name}" fetch --depth 1 origin "$PINNED" &&
+                    git -C "/tmp/ext-${name}" checkout -q "$PINNED"); then
+                echo "::warning::Lusion 主题统一 commit ${PINNED} 不可用，自动降级为系统默认主题"
+                echo "LUSION_AVAILABLE=false" >> "$GITHUB_ENV"
+                rm -rf "$dest/${name}"
+                echo "::endgroup::"
+                continue
+              fi
+            elif ! git clone --depth 1 --branch "${ref}" "$url" "/tmp/ext-${name}"; then
               if [ "$name" = "luci-theme-lusion" ]; then
                 # 主题仓库消失/不可访问时自动降级回系统默认主题（bootstrap/argon），不中断编译
                 echo "::warning::Lusion 主题仓库不可用（${url} @ ${ref}），自动降级为系统默认主题"
