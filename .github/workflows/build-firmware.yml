@@ -221,12 +221,66 @@ jobs:
         # + apt 单次请求超时/重试 + timeout 命令强制终止，避免任何 apt 挂死
         # 2027-01-01 调整：Azure Ubuntu 源下载 742MB 依赖偶发极慢，360s 硬杀导致连续 2 次超时失败；
         # 放宽到 900s/次 + --no-install-recommends 减少下载量，仍保留硬上限防止挂死
+        # 2027-01-01 永久加固：install 前对多个 Ubuntu 官方镜像实测下载速度，自动切换到最快源；
+        # 若首次 install 仍超时，重试前剔除上次源重新测速换源，避免单 runner 慢源拖垮整轮
         timeout-minutes: 45
         run: |
           set -euo pipefail
           # GitHub runner 偶尔无法访问微软第三方 apt 源（403），移除无关源后重试
           sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure* 2>/dev/null || true
           APT_OPTS=(-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::ForceIPv4=true -o Acquire::Retries=3 -o Dpkg::Use-Pty=0)
+
+          # 自动测速选源：下载各候选源的 noble Packages.gz 实测吞吐（字节/秒），
+          # 取最快且 HTTP 200 的源写入 deb822 配置；同时移除 apt-mirrors.txt，
+          # 防止 mirrorlist 把 archive.ubuntu.com 重定向回慢的 azure 源。
+          pick_fastest_apt_mirror() {
+            local exclude="${1:-}" uri probe speed code sp_int
+            local best_uri="" best_speed=0
+            echo "::group::自动测速选择最快 Ubuntu apt 源"
+            for uri in \
+              "http://archive.ubuntu.com/ubuntu" \
+              "http://azure.archive.ubuntu.com/ubuntu" \
+              "http://us.archive.ubuntu.com/ubuntu" \
+              "http://mirrors.ocf.berkeley.edu/ubuntu" \
+              "http://mirror.cs.uchicago.edu/ubuntu" \
+              "http://mirrors.mit.edu/ubuntu"; do
+              [ "$uri" = "$exclude" ] && continue
+              probe="${uri}/dists/noble/main/binary-amd64/Packages.gz"
+              read -r speed code < <(curl -fsSL --max-time 12 --connect-timeout 5 -o /dev/null -w '%{speed_download} %{http_code}' "$probe" 2>/dev/null || echo "0 000")
+              sp_int=${speed%%.*}
+              if [ "${code:-000}" = "200" ] && [ "$sp_int" -gt 0 ]; then
+                printf '  候选源 %-45s %8.1f kB/s\n' "$uri" "$(awk -v s="$speed" 'BEGIN{print s/1024}')"
+                if [ "$sp_int" -gt "$best_speed" ]; then best_speed=$sp_int; best_uri=$uri; fi
+              else
+                printf '  候选源 %-45s 不可用 (HTTP %s)\n' "$uri" "${code:-000}"
+              fi
+            done
+            if [ -z "$best_uri" ]; then
+              echo "::warning::候选源测速全部失败，回退 ${exclude:-http://archive.ubuntu.com/ubuntu}"
+              best_uri="${exclude:-http://archive.ubuntu.com/ubuntu}"
+            fi
+            sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<< "$(
+              printf '%s\n' \
+                'Types: deb' \
+                "URIs: ${best_uri}" \
+                'Suites: noble noble-updates noble-backports' \
+                'Components: main restricted universe multiverse' \
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+                '' \
+                'Types: deb' \
+                'URIs: http://security.ubuntu.com/ubuntu' \
+                'Suites: noble-security' \
+                'Components: main restricted universe multiverse' \
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg'
+            )"
+            sudo rm -f /etc/apt/apt-mirrors.txt
+            echo "选定最快 apt 源：${best_uri}（$(awk -v s="$best_speed" 'BEGIN{printf "%.1f", s/1024}') kB/s）"
+            echo "::endgroup::"
+            APT_URI="$best_uri"
+          }
+
+          APT_URI=""
+          pick_fastest_apt_mirror
           for attempt in 1 2 3; do
             echo "::group::apt-get update (第 ${attempt} 次)"
             if sudo timeout 240 apt-get "${APT_OPTS[@]}" update -y; then
@@ -238,6 +292,8 @@ jobs:
             sleep 10
           done
           for attempt in 1 2; do
+            # 首次 install 超时后，剔除上次源重新测速换源再试
+            if [ "$attempt" -eq 2 ] && [ -n "$APT_URI" ]; then pick_fastest_apt_mirror "$APT_URI"; fi
             echo "::group::apt-get install (第 ${attempt} 次)"
             if sudo DEBIAN_FRONTEND=noninteractive timeout 900 apt-get "${APT_OPTS[@]}" install -y --no-install-recommends \
               ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
