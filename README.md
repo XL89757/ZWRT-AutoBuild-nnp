@@ -8,6 +8,8 @@
 
 上游板级 `DEVICE_PACKAGES` 默认携带的 `prplmesh` / `prplmesh-helper` 已通过 `plugins.conf` 强制关闭，由 `zmeshd` 替代（避免两套 IEEE 1905.1 控制面并存）。两套均默认使用 **Lusion 玻璃拟态主题**（每次编译自动同步 [cheneylaw/luci-theme-lusion](https://github.com/cheneylaw/luci-theme-lusion) `main` 最新）。
 
+**每次更新 / 编译前均执行上游与全网巡检**：检查 `fxfall/ZWRT@master` 的提交与关键 PR/Issue，以及主题（Lusion）、代理（OpenClash 插件与 Mihomo(Meta) 内核）、XUPnPD、CPU 调节等外部源与社区动态；有用的更新同步进 `packages.extra.conf` / `plugins*.conf` / 工作流后参与同一轮编译，并在当轮汇报中说明版本变化。Lusion 与 `Kuron88/luci-app-xupnpd` 在 `packages.extra.conf` 中固定 `ref=main`、OpenClash Meta 内核按 `core/master/core_version` 动态拉取，因此默认每轮自动跟随最新；巡检用于发现需刷新版本锁定、值得引入的新包或需规避的上游回归。
+
 ## 支持的机型
 
 | device_id | 机型 | SoC | 产物 |
