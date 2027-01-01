@@ -486,6 +486,19 @@ jobs:
             fi
           fi
 
+          # '-包名' 强制关闭项覆盖前面合并的同名正向条目（例如 F7005TV3 lite 关闭 AdGuard Home）；
+          # 保留 '-包名' 行用于写 not set、反向校验与 DISABLED_PACKAGES 记录，
+          # 同时避免后面的「插件生效校验」误报已显式关闭的包未生效。
+          cp /tmp/plugin-list.txt /tmp/plugin-list-raw.txt
+          while IFS= read -r line; do
+            case "$line" in
+              -*)
+                real="${line#-}"
+                sed -i "/^${real}$/d" /tmp/plugin-list.txt
+                ;;
+            esac
+          done < /tmp/plugin-list-raw.txt
+
           # 精简版（lite）：按 plugins-lite.exclude.conf 剔除指定包，其余与 full 完全一致
           if [ "$VARIANT" = "lite" ]; then
             : > /tmp/lite-excludes.txt
