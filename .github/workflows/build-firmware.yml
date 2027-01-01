@@ -834,7 +834,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, subprocess
+          import json, os, subprocess, time
 
           repo = os.environ["GITHUB_REPOSITORY"]
           stamp = os.environ["STAMP"]
@@ -1017,9 +1017,18 @@ jobs:
               tag = "%s-%s" % (device, stamp)
               assets = [os.path.join(out_dir, fn) for fn in sorted(os.listdir(out_dir)) if fn != "release-notes.md"]
               title_variants = "full + lite" if full_enabled else "仅 lite"
-              subprocess.run(["gh", "release", "create", tag, *assets,
-                              "--repo", repo, "--title", "%s · %s（%s）" % (labels[device], stamp, title_variants),
-                              "--notes-file", os.path.join(out_dir, "release-notes.md")], check=True)
+              # GitHub API 偶发 500 会导致整轮 release 失败；重试 3 次，避免已全部编译成功的固件缺失 Release
+              for attempt in range(1, 4):
+                  try:
+                      subprocess.run(["gh", "release", "create", tag, *assets,
+                                      "--repo", repo, "--title", "%s · %s（%s）" % (labels[device], stamp, title_variants),
+                                      "--notes-file", os.path.join(out_dir, "release-notes.md")], check=True)
+                      break
+                  except subprocess.CalledProcessError:
+                      if attempt == 3:
+                          raise
+                      print("::warning::发布 %s 失败（第 %d 次），10 秒后重试" % (tag, attempt), flush=True)
+                      time.sleep(10)
               print("已发布", tag, "资产", len(assets), flush=True)
 
               # 每机型只保留最近 2 次 Release
