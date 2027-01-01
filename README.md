@@ -2,7 +2,7 @@
 
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的**纯配置编译仓库**：不持有上游源码副本，每次构建实时拉取上游，按机型矩阵并行编译，产物发布到本仓库 Releases。
 
-**编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**：
+**编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**（**2027-01-21 00:00 北京时间前临时仅产 lite，详见下方「编译策略」**）：
 - **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 额外包含 `luci-app-zte-fttr`（FTTR 下行与光拓扑管理）
 - **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen`、`luci-app-zte-fttr` + `zte-fttrd` 与 **`zmeshd` / `luci-app-zmesh`**（共 9 项；Mesh 主控、FTTR 与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）
 
@@ -21,13 +21,14 @@
 ## 编译策略
 
 - **定时**：每天 3 次，北京时间 **06:25、14:26、23:26**（cron `25 22 * * *`、`26 6 * * *`、`26 15 * * *` UTC；用户长期约定，避开整点/0 分拥堵）
+- **临时暂停 full（2027-01-01 用户约定）**：**北京时间 2027-01-21 00:00 前，三个机型全部暂停产出 full 全插件版，只产出 lite 精简版**（每轮 3 项矩阵 / 3 个 Release，每 Release 5 个资产）；**2027-01-21 00:00 起自动恢复全部 3 机型 full + lite**，由工作流按北京时间自动切换，无需手工改回
 - **编译顺序（长久有效）**：先编译全部 **lite 精简版**，再编译全部 **full 全插件版**；机型严格按 **G7615 → G7615V2 → F7005TV3** 排序（由 `prepare` 阶段固定矩阵顺序，不依赖 `targets.conf` 行序）
-- **并行**：3 机型 × 2 变体共 6 项矩阵，最多 3 项并行（即 3 个 lite 先并行启动，随后 3 个 full 启动），单项失败不影响其他项（`fail-fast: false`）
-- **源码一致性**：`prepare` 阶段先解析本轮唯一上游 commit，6 项构建全部强制 checkout 该 commit，避免长编译期间上游推进导致同批固件源码不一致
+- **并行**：正常 3 机型 × 2 变体共 6 项矩阵（暂停期仅 3 项 lite），最多 3 项并行（即 3 个 lite 先并行启动，随后 3 个 full 启动），单项失败不影响其他项（`fail-fast: false`）
+- **源码一致性**：`prepare` 阶段先解析本轮唯一上游 commit，本轮全部构建强制 checkout 该 commit，避免长编译期间上游推进导致同批固件源码不一致
 - **实时源码**：固定追踪 `fxfall/ZWRT` 的 `master` 分支，每次 `git clone --depth 1 --branch master` 拉取当次最新 commit 并记录 SHA
 - **插件校验**：编译前逐包校验，包名写错约 10 分钟内 `::error::` 退出，不会白等一小时
 - **产物**：每机型产出 full / lite 两套 `*-squashfs-sysupgrade.bin` 与 `*-initramfs.itb`（文件名以 `-full` / `-lite` 区分），各附 `SHA256SUMS-full.txt` / `SHA256SUMS-lite.txt`、`packages-<机型>-<变体>.txt`、`build-info-<机型>-<变体>.txt`
-- **Release**：每机型 1 个 Release，包含 full + lite 两套固件（共 10 个资产）；tag 格式 `<机型>-<yymmdd-HHMM>`，**每机型自动只保留最近 2 次**，更早的连同 tag 一起删除
+- **Release**：每机型 1 个 Release，正常含 full + lite 两套固件（共 10 个资产；暂停 full 期间每 Release 5 个资产，仅 lite）；tag 格式 `<机型>-<yymmdd-HHMM>`，**每机型自动只保留最近 2 次**，更早的连同 tag 一起删除
 - **Artifact**：保留 30 天，便于 Release 之外的临时取用
 
 ## 仓库结构
