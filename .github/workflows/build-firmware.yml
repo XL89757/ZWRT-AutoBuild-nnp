@@ -672,6 +672,45 @@ jobs:
           echo "已内置 Mihomo(Meta) 内核 ${CORE_VER}:"
           ls -lh zwrt/files/etc/openclash/core/clash_meta
 
+      - name: 注入固件内编译时间说明（LuCI 系统信息 / SSH banner 可见）
+        # 2027-01-01 用户要求：固件刷入后在 LuCI「状态 → 系统信息」的「固件版本」栏
+        # 直接显示编译时间。uci-defaults 仅在首次启动时执行一次，不会重复追加。
+        run: |
+          set -euo pipefail
+          mkdir -p zwrt/files/etc/uci-defaults
+          cat > zwrt/files/etc/uci-defaults/99_build_time <<EOF
+          #!/bin/sh
+          # 固件编译时间说明（北京时间 UTC+8），由 ZWRT-AutoBuild-nnp 自动注入
+          BUILD_TIME='${BUILD_STARTED_AT:-}'
+          BUILD_STAMP='${STAMP:-}'
+          BUILD_DEVICE='${DEVICE:-}'
+          BUILD_VARIANT='${VARIANT:-}'
+          BUILD_RUN_ID='${GITHUB_RUN_ID:-}'
+          [ -f /etc/openwrt_release ] || exit 0
+          . /etc/openwrt_release
+          case "\$DISTRIB_DESCRIPTION" in
+            *'编译时间'*) ;;
+            *) DISTRIB_DESCRIPTION="\${DISTRIB_DESCRIPTION:-ZWRT}（编译时间 \${BUILD_TIME}，北京时间）" ;;
+          esac
+          awk -v desc="\$DISTRIB_DESCRIPTION" '
+            /^DISTRIB_DESCRIPTION=/ { print "DISTRIB_DESCRIPTION=\047" desc "\047"; next }
+            { print }
+          ' /etc/openwrt_release > /tmp/openwrt_release.new
+          cat /tmp/openwrt_release.new > /etc/openwrt_release
+          rm -f /tmp/openwrt_release.new
+          cat >> /etc/openwrt_release <<EOR
+          BUILD_TIME='\$BUILD_TIME'
+          BUILD_STAMP='\$BUILD_STAMP'
+          BUILD_DEVICE='\$BUILD_DEVICE'
+          BUILD_VARIANT='\$BUILD_VARIANT'
+          BUILD_RUN_ID='\$BUILD_RUN_ID'
+          EOR
+          [ -f /etc/banner ] && echo " 编译时间: \$BUILD_TIME (Asia/Shanghai) | 批次 \$BUILD_STAMP | \$BUILD_DEVICE \$BUILD_VARIANT" >> /etc/banner
+          exit 0
+          EOF
+          chmod +x zwrt/files/etc/uci-defaults/99_build_time
+          echo "已注入固件内编译时间说明：${BUILD_STARTED_AT:-}（批次 ${STAMP:-}）"
+
       - name: 恢复 ccache 编译缓存
         if: ${{ env.CHECK_ONLY != 'true' }}
         uses: actions/cache/restore@v4
