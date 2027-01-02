@@ -86,7 +86,7 @@ jobs:
           else
             echo "::warning::无法解析 Lusion main HEAD，构建将回退 ref=main"
           fi
-      - name: 从 targets.conf 生成「机型 × 双变体」矩阵 + 时间戳
+      - name: 从 targets.conf 生成「单机型单固件」矩阵 + 时间戳
         id: matrix
         run: |
           set -euo pipefail
@@ -95,20 +95,14 @@ jobs:
           echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
           echo "do_release=${{ inputs.release || true }}" >> "$GITHUB_OUTPUT"
           echo "check_only=${{ inputs.check_only || false }}" >> "$GITHUB_OUTPUT"
+          echo "full_enabled=false" >> "$GITHUB_OUTPUT"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, sys
-          from datetime import datetime, timedelta, timezone
-          # 固定编译顺序（2026-12-29 用户要求，长久有效）：
-          # 先 lite 精简版、后 full 全插件版；机型按 G7615 → G7615V2 → F7005TV3。
-          # targets.conf 中的新机型若不在下表，按原顺序追加在末尾，保证不遗漏。
-          # 临时暂停 full（2027-01-01 用户要求）：北京时间 2027-01-21 00:00 前仅产 3 机型 lite，
-          # 到点后自动恢复全部 3 机型 full + lite，无需手工改回。
-          BJ = timezone(timedelta(hours=8))
-          FULL_RESUME_AT = datetime(2027, 1, 21, 0, 0, tzinfo=BJ)
-          full_enabled = datetime.now(BJ) >= FULL_RESUME_AT
-          print('full_enabled=' + ('true' if full_enabled else 'false'))
+          # 2027-01-02 用户要求：三机型各只产 1 个固件，不再区分 full 全插件版与 lite 精简版，
+          # 统一为 std 标准版（含 IPTV 全套、Mesh 主控、lumen、FTTR 等全部通用插件）。
+          # 机型顺序固定：G7615 → G7615V2 → F7005TV3；targets.conf 新机型追加末尾。
           DEVICE_ORDER = ['zte_g7615', 'zte_g7615v2', 'zte_f7005tv3']
-          VARIANT_ORDER = [('lite', '精简版'), ('full', '全插件版')] if full_enabled else [('lite', '精简版')]
+          VARIANT_ORDER = [('std', '标准版')]
           info = {}
           order = []
           with open('targets.conf', encoding='utf-8') as f:
@@ -125,8 +119,6 @@ jobs:
               raise SystemExit('::error::targets.conf 未定义任何机型')
           ordered = [d for d in DEVICE_ORDER if d in info] + [d for d in order if d not in DEVICE_ORDER]
           rows = []
-          # 变体在外层：前 3 项全是 lite（按机型顺序），后 3 项全是 full（同机型顺序），
-          # 配合 max-parallel: 3 保证第一波先编译全部 lite，第二波再编译全部 full。
           for variant, vlabel in VARIANT_ORDER:
               for device in ordered:
                   label, soc, prefix = info[device]
@@ -140,18 +132,15 @@ jobs:
                   })
           print('matrix=' + json.dumps({'include': rows}, ensure_ascii=False))
           order_txt = ', '.join(ordered)
-          note = (f'构建矩阵共 {len(rows)} 项（先 lite 后 full，机型顺序 {order_txt}）'
-                  if full_enabled else
-                  f'构建矩阵共 {len(rows)} 项（暂停 full，仅产 lite；机型顺序 {order_txt}；北京时间 2027-01-21 00:00 起自动恢复 full）')
-          print('::notice::' + note, file=sys.stderr)
+          print('::notice::构建矩阵共 %d 项（单固件标准版，不再区分 full/lite；机型顺序 %s）' % (len(rows), order_txt), file=sys.stderr)
           PY
 
   build:
     needs: prepare
     strategy:
       fail-fast: false
-      # 矩阵顺序由 prepare 固定：先 3 个 lite（G7615 → G7615V2 → F7005TV3），
-      # 再 3 个 full（同机型顺序）；最多 3 项并行，始终保持 lite 优先启动。
+      # 矩阵顺序由 prepare 固定：3 个机型各 1 个 std 标准版固件（G7615 → G7615V2 → F7005TV3），
+      # 最多 3 项并行，同时启动。
       max-parallel: 3
       matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
     runs-on: ubuntu-24.04
@@ -553,17 +542,16 @@ jobs:
               echo "$line" >> /tmp/plugin-list.txt
             done < "$EXTRA"
           fi
-          # 机型专属精简版（仅 lite）：如 F7005TV3 lite 移除 AdGuard Home 的关闭清单，
-          # 合并顺序在通用与机型专属之后，'-' 项可覆盖前面的 =y；full 不读取此文件。
-          if [ "$VARIANT" = "lite" ]; then
-            EXTRA_LITE="../cfg/plugins-${DEVICE}-lite.conf"
-            if [ -f "$EXTRA_LITE" ]; then
-              while IFS= read -r line || [ -n "$line" ]; do
-                [ -z "$line" ] && continue
-                case "$line" in \#*) continue;; esac
-                echo "$line" >> /tmp/plugin-list.txt
-              done < "$EXTRA_LITE"
-            fi
+          # 机型专属关闭清单（2027-01-02 起不再区分 full/lite，统一单固件标准版）：
+          # 沿用 2027-01-01 用户确认的机型规则：仅 F7005TV3 关闭 AdGuard Home 两项，
+          # 合并顺序在通用与机型专属之后，'-' 项可覆盖前面的 =y。
+          EXTRA_DISABLE="../cfg/plugins-${DEVICE}-lite.conf"
+          if [ "$DEVICE" = "zte_f7005tv3" ] && [ -f "$EXTRA_DISABLE" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -z "$line" ] && continue
+              case "$line" in \#*) continue;; esac
+              echo "$line" >> /tmp/plugin-list.txt
+            done < "$EXTRA_DISABLE"
           fi
 
           # '-包名' 强制关闭项覆盖前面合并的同名正向条目（例如 F7005TV3 lite 关闭 AdGuard Home）；
@@ -579,7 +567,8 @@ jobs:
             esac
           done < /tmp/plugin-list-raw.txt
 
-          # 精简版（lite）：按 plugins-lite.exclude.conf 剔除指定包，其余与 full 完全一致
+          # 历史兼容分支：仅当 VARIANT=lite 时生效；2027-01-02 起唯一变体为 std 标准版，
+          # 不剔除任何通用插件（含 IPTV 全套、Mesh 主控、lumen），故本分支不会进入。
           if [ "$VARIANT" = "lite" ]; then
             : > /tmp/lite-excludes.txt
             while IFS= read -r line || [ -n "$line" ]; do
@@ -886,7 +875,7 @@ jobs:
           ITB=$(find "$OUT" -maxdepth 1 -type f -name "*${ARTIFACT_PREFIX}*initramfs.itb" | head -1)
           [ -n "$BIN" ] || { echo "::error::未找到 ${DEVICE} 的 squashfs-sysupgrade.bin"; exit 1; }
           [ -n "$ITB" ] || { echo "::error::未找到 ${DEVICE} 的 initramfs.itb"; exit 1; }
-          # 两套变体的原始文件名相同，按 -full / -lite 重命名以在同一 Release 中共存
+          # 按变体标签重命名产物（当前唯一变体 std 标准版，每机型仅 1 套固件）
           cp "$BIN" "$DEST/$(basename "$BIN" .bin)-${VARIANT}.bin"
           cp "$ITB" "$DEST/$(basename "$ITB" .itb)-${VARIANT}.itb"
           # 编译时间说明（北京时间，精确到秒）：写入 build-info 后再生成 SHA256SUMS
@@ -937,7 +926,7 @@ jobs:
           pattern: zwrt-*-${{ needs.prepare.outputs.stamp }}
           path: artifacts
 
-      - name: 按机型发布 Release（保留最近 2 次）
+      - name: 按机型发布 Release（每机型仅保留最新 1 次）
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -946,8 +935,8 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           stamp = os.environ["STAMP"]
           upstream_ref = os.environ.get("UPSTREAM_REF", "master")
-          full_enabled = os.environ.get("FULL_ENABLED", "true") == "true"
-          variants = ("full", "lite") if full_enabled else ("lite",)
+          variant = "std"
+          vlabel = "标准版（单固件，不区分 full/lite）"
 
           def gh(*args):
               return subprocess.check_output(["gh", *args], text=True)
@@ -965,84 +954,61 @@ jobs:
           for device in devices:
               out_dir = "release-" + device
               os.makedirs(out_dir, exist_ok=True)
-              for variant in variants:
-                  src = "artifacts/zwrt-%s-%s-%s" % (device, variant, stamp)
-                  if not os.path.isdir(src):
-                      raise SystemExit("::error::缺少产物目录 " + src)
-                  for fn in sorted(os.listdir(src)):
-                      os.replace(os.path.join(src, fn), os.path.join(out_dir, fn))
+              src = "artifacts/zwrt-%s-%s-%s" % (device, variant, stamp)
+              if not os.path.isdir(src):
+                  raise SystemExit("::error::缺少产物目录 " + src)
+              for fn in sorted(os.listdir(src)):
+                  os.replace(os.path.join(src, fn), os.path.join(out_dir, fn))
 
-              pkgs = {}
-              info = {}
-              for variant in variants:
-                  pf = os.path.join(out_dir, "packages-%s-%s.txt" % (device, variant))
-                  pkgs[variant] = [l.strip() for l in open(pf, encoding="utf-8")
-                                   if l.strip() and not l.strip().startswith("#")]
-                  bf = os.path.join(out_dir, "build-info-%s-%s.txt" % (device, variant))
-                  info[variant] = dict(l.strip().split("=", 1) for l in open(bf, encoding="utf-8") if "=" in l)
+              pf = os.path.join(out_dir, "packages-%s-%s.txt" % (device, variant))
+              pkgs = [l.strip() for l in open(pf, encoding="utf-8")
+                      if l.strip() and not l.strip().startswith("#")]
+              bf = os.path.join(out_dir, "build-info-%s-%s.txt" % (device, variant))
+              info = dict(l.strip().split("=", 1) for l in open(bf, encoding="utf-8") if "=" in l)
 
-              ref_info = info.get("full") or info["lite"]
-              sha = ref_info.get("UPSTREAM_SHA", "")
-              lusion_sha = ref_info.get("LUSION_SHA", "")[:12]
-              lusion_ok = ref_info.get("LUSION_AVAILABLE", "true") == "true" and lusion_sha
-              core_ver = ref_info.get("OPENCLASH_CORE_VERSION", "")
-              oaf_sha = ref_info.get("OAF_DB_SHA", "")[:12]
-              excludes = [x for x in info["lite"].get("LITE_EXCLUDES", "").split(",") if x]
+              sha = info.get("UPSTREAM_SHA", "")
+              lusion_sha = info.get("LUSION_SHA", "")[:12]
+              lusion_ok = info.get("LUSION_AVAILABLE", "true") == "true" and lusion_sha
+              core_ver = info.get("OPENCLASH_CORE_VERSION", "")
+              oaf_sha = info.get("OAF_DB_SHA", "")[:12]
+              bins = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-std.bin")]
+              itbs = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-std.itb")]
+              assert bins and itbs, "::error::缺少 sysupgrade.bin 或 initramfs.itb"
 
               out = []
               out.append("## %s (%s)\n\n" % (labels[device], device))
               out.append("- 源码：fxfall/ZWRT @ %s (`%s`)\n" % (upstream_ref, sha))
-              started_list = [info[v].get("BUILD_STARTED_AT", "") for v in variants
-                              if info[v].get("BUILD_STARTED_AT")]
-              first_start = min(started_list) if started_list else stamp
-              out.append("- 编译时间：%s (Asia/Shanghai，批次 `%s`)\n" % (first_start, stamp))
-              out.append("- 本版提供 **%d 个固件**（同一机型、不同插件集，任选其一刷入）：\n\n" % len(variants))
-              for variant, vlabel in [("full", "全插件版 full"), ("lite", "精简版 lite")]:
-                  if variant not in variants: continue
-                  bins = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-%s.bin" % variant)]
-                  itbs = [fn for fn in sorted(os.listdir(out_dir)) if fn.endswith("-%s.itb" % variant)]
-                  bstart = info[variant].get("BUILD_STARTED_AT", "")
-                  bfin = info[variant].get("BUILD_FINISHED_AT", "")
-                  bdur = info[variant].get("BUILD_DURATION", "")
-                  tnote = ("，编译 %s → %s（耗时 %s）" % (bstart, bfin, bdur)) if (bstart and bfin and bdur) else ""
-                  out.append("  - **%s**：`%s`、`%s`（共 %d 项插件，清单见 `packages-%s-%s.txt`%s）\n"
-                             % (vlabel, bins[0], itbs[0], len(pkgs[variant]), device, variant, tnote))
-              lite_removed_txt = ", ".join("`%s`" % x for x in excludes) if excludes else "无"
-              if full_enabled:
-                  out.append("\n> 变体说明：**full 全插件版**保留全部插件（含 Mesh 主控 `zmeshd` + `luci-app-zmesh`、IPTV 全套与 FTTR 管理；Mesh 首次启动默认关闭保护）；**lite 精简版不含**：%s。上游板级默认包 `prplmesh` / `prplmesh-helper` 已强制关闭，由 zmeshd 替代。\n" % lite_removed_txt)
-              else:
-                  out.append("\n> 变体说明：**本阶段暂停 full 全插件版产出，仅提供 lite 精简版**（北京时间 2027-01-21 00:00 起自动恢复 full + lite）；**lite 精简版不含**：%s。\n" % lite_removed_txt)
-              if "adguardhome" in info["lite"].get("DISABLED_PACKAGES", ""):
-                  out.append("\n> **机型精简说明**：%s 的 lite 额外关闭 AdGuard Home 去广告（`adguardhome` / `luci-app-adguardhome`），其余插件与通用精简版一致（详见 `packages-%s-lite.txt`）。\n" % (labels[device], device))
+              out.append("- 编译时间：%s (Asia/Shanghai，批次 `%s`)\n" % (info.get("BUILD_STARTED_AT", "") or stamp, stamp))
+              bstart = info.get("BUILD_STARTED_AT", "")
+              bfin = info.get("BUILD_FINISHED_AT", "")
+              bdur = info.get("BUILD_DURATION", "")
+              tnote = ("，编译 %s → %s（耗时 %s）" % (bstart, bfin, bdur)) if (bstart and bfin and bdur) else ""
+              out.append("- 固件：**%s**：`%s`、`%s`（共 %d 项插件，清单见 `packages-%s-%s.txt`%s）\n"
+                         % (vlabel, bins[0], itbs[0], len(pkgs), device, variant, tnote))
               out.append("\n刷机：sysupgrade.bin 用于系统内升级；initramfs.itb 用于 U-Boot 首次刷入/救砖。刷前务必备份原厂固件。\n")
-              out.append("\n> **编译时间说明**：以上时间均为北京时间（Asia/Shanghai，UTC+8）；批次 `%s` 为任务发起时刻，各固件起止时刻与耗时（含依赖安装、源码下载与打包）详见对应 `build-info-%s-*.txt` 的 `BUILD_STARTED_AT` / `BUILD_FINISHED_AT` / `BUILD_DURATION` 字段。\n" % (stamp, device))
+              out.append("\n> **编译时间说明**：以上时间均为北京时间（Asia/Shanghai，UTC+8）；批次 `%s` 为任务发起时刻，各固件起止时刻与耗时详见 `build-info-%s-%s.txt`。\n" % (stamp, device, variant))
               if oaf_sha:
-                  out.append("\n> **SQM 应用识别**：已内置 ZOAF v2 外部规则库 `/etc/sqm-npu/oaf.db`（M-OS 26.12.08，887 应用 / 1466 条域名规则 / 16 分类，SHA256 `%s`），刷机即用，无需手动上传；可在 LuCI「网络 → ZTE SQM → 规则中心」替换或补充 `custom_oaf.cfg`。\n" % oaf_sha)
-              if any("adguardhome" in pkgs[v] for v in variants):
-                  out.append("\n> **去广告**：已用 AdGuard Home 替代 adblock，内置官方 v1.0.3 arm64 预编译二进制与 LuCI「服务 → AdGuard Home」界面；UCI 默认 `enabled=0`，不影响原 DNS，启用时由 AGH 接管 DNS 53 端口。\n")
+                  out.append("\n> **SQM 应用识别**：已内置 ZOAF v2 外部规则库 `/etc/sqm-npu/oaf.db`（M-OS 26.12.08，887 应用 / 1466 条域名规则 / 16 分类，SHA256 `%s`），刷机即用，无需手动上传。\n" % oaf_sha)
+              if "adguardhome" in pkgs:
+                  out.append("\n> **去广告**：已用 AdGuard Home 替代 adblock，内置官方 v1.0.3 arm64 预编译二进制与 LuCI「服务 → AdGuard Home」界面；UCI 默认 `enabled=0`。\n")
 
-              # 基准版本（baseline=true 或仓库无历史 Release）只写当前固件介绍，不输出历史变更记录
+              # baseline=true 或仓库无历史 Release：只写当前固件介绍，不输出历史变更记录
               prev = None
               if os.environ.get("BASELINE", "false") != "true":
-                try:
-                  data = json.loads(gh("release", "list", "--repo", repo, "--limit", "100",
-                                       "--json", "tagName,createdAt"))
-                  tags = sorted([r["tagName"] for r in data
-                                 if r["tagName"].startswith(device + "-")], reverse=True)
-                  if tags:
-                      prev = tags[0]
-                except Exception as e:
-                  print("::warning::查询上一版本失败:", e)
+                  try:
+                      data = json.loads(gh("release", "list", "--repo", repo, "--limit", "100",
+                                           "--json", "tagName,createdAt"))
+                      tags = sorted([r["tagName"] for r in data
+                                     if r["tagName"].startswith(device + "-")], reverse=True)
+                      if tags:
+                          prev = tags[0]
+                  except Exception as e:
+                      print("::warning::查询上一版本失败:", e)
 
               if not prev:
                   out.append("\n---\n\n## 当前固件介绍\n\n")
-                  if full_enabled:
-                      out.append("### 全插件版（full，%d 项）\n\n" % len(pkgs["full"]))
-                      for p in pkgs["full"]:
-                          out.append("- `%s`\n" % p)
-                  out.append("\n### 精简版（lite，%d 项）\n\n" % len(pkgs["lite"]))
-                  out.append("在全插件版基础上移除：%s。\n\n" % (", ".join("`%s`" % x for x in excludes) if excludes else "无"))
-                  for p in pkgs["lite"]:
+                  out.append("### 标准版（std，%d 项）\n\n" % len(pkgs))
+                  for p in pkgs:
                       out.append("- `%s`\n" % p)
                   if lusion_ok:
                       out.append("\n主题：Lusion（默认，玻璃拟态风格，同步 cheneylaw/luci-theme-lusion@%s）；保留系统默认 bootstrap 兜底。\n" % lusion_sha)
@@ -1051,44 +1017,34 @@ jobs:
                   out.append("代理：仅 OpenClash（LuCI「服务 → OpenClash」），Mihomo(Meta) 内核随固件内置。\n")
                   if core_ver:
                       out.append("OpenClash 的 Mihomo(Meta) 内核已随固件内置（`%s`，`/etc/openclash/core/clash_meta`），刷机后离线即可启动。\n" % core_ver)
-                  disabled = [x for x in ref_info.get("DISABLED_PACKAGES", "").split(",") if x]
+                  disabled = [x for x in info.get("DISABLED_PACKAGES", "").split(",") if x]
                   if disabled:
-                      out.append("已强制关闭上游板级默认包：%s（替换为 zmeshd，避免两套 1905.1 控制面并存）。\n"
-                                 % ", ".join("`%s`" % x for x in disabled))
-                  if full_enabled and "zmeshd" in pkgs["full"]:
-                      out.append("Mesh 主控：`zmeshd` + `luci-app-zmesh` **仅 full 全插件版提供**（LuCI「网络 → Mesh Network」可见可配置，支持 ZTE FTTR / RoomPON 纳管；首次启动由 `91_zmesh_default_off` 默认关闭，不改写现有 Wi-Fi，需时在界面启用）。**精简版 lite 不含 zmeshd / luci-app-zmesh**（见上方移除清单）。\n")
+                      out.append("已强制关闭上游板级默认包：%s。\n" % ", ".join("`%s`" % x for x in disabled))
+                  if "zmeshd" in pkgs:
+                      out.append("Mesh 主控：`zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」可见可配置，支持 ZTE FTTR / RoomPON 纳管；首次启动由 `91_zmesh_default_off` 默认关闭，需时在界面启用）。\n")
+                  out.append("IPTV 全套：`luci-app-zte-iptv`、`xupnpd`、`luci-app-xupnpd`、`luci-app-udpxy` 均已编入。\n")
                   if device == "zte_g7615v2":
                       out.append("\n> **电信/联通通用**：同一 `zte_g7615v2` profile 与 DTS，电信版（原厂 V3.0.0P1N7）已实机完整五步刷机验证通过，联通版（V3.0.5P1N25）分区与引导结构一致；严禁刷写 `mtd0`（u-boot）。\n")
-                      out.append("\n> **G7615V2 灯位**：电信版（vid=77）电源 `gpio1.6`、无线 `gpio1.13`、WPS `gpio0.6`，上游 #841 已正式合入（原 #414 本地补丁仅作旧版兜底，已自动跳过）。\n")
+                      out.append("\n> **G7615V2 灯位**：电信版（vid=77）电源 `gpio1.6`、无线 `gpio1.13`、WPS `gpio0.6`，上游 #841 已正式合入。\n")
               else:
-                  # 对比上一版本（按 full / lite 变体清单与上游 SHA）
+                  # 对比上一版本（单固件 std 清单与上游 SHA）
                   added, removed = [], []
-                  lite_added, lite_removed = [], []
                   prev_sha = ""
                   pdir = "prev-" + device
                   os.makedirs(pdir, exist_ok=True)
                   try:
-                      patterns = []
-                      for v in variants:
-                          patterns += ["--pattern", "packages-%s-%s.txt" % (device, v),
-                                       "--pattern", "build-info-%s-%s.txt" % (device, v)]
                       subprocess.run(["gh", "release", "download", prev, "--repo", repo,
-                                      *patterns, "--dir", pdir, "--clobber"], check=True)
-                      if full_enabled:
-                          old_pkgs = [l.strip() for l in open(os.path.join(pdir, "packages-%s-full.txt" % device), encoding="utf-8")
-                                      if l.strip() and not l.strip().startswith("#")]
-                          added = sorted(set(pkgs["full"]) - set(old_pkgs))
-                          removed = sorted(set(old_pkgs) - set(pkgs["full"]))
-                      old_lite = [l.strip() for l in open(os.path.join(pdir, "packages-%s-lite.txt" % device), encoding="utf-8")
+                                      "--pattern", "packages-%s-%s.txt" % (device, variant),
+                                      "--pattern", "build-info-%s-%s.txt" % (device, variant),
+                                      "--dir", pdir, "--clobber"], check=True)
+                      old_pkgs = [l.strip() for l in open(os.path.join(pdir, "packages-%s-%s.txt" % (device, variant)), encoding="utf-8")
                                   if l.strip() and not l.strip().startswith("#")]
-                      lite_added = sorted(set(pkgs["lite"]) - set(old_lite))
-                      lite_removed = sorted(set(old_lite) - set(pkgs["lite"]))
-                      for v in variants:
-                          for line in open(os.path.join(pdir, "build-info-%s-%s.txt" % (device, v)), encoding="utf-8"):
-                              if line.startswith("UPSTREAM_SHA="):
-                                  prev_sha = line.strip().split("=", 1)[1]
-                                  break
-                          if prev_sha: break
+                      added = sorted(set(pkgs) - set(old_pkgs))
+                      removed = sorted(set(old_pkgs) - set(pkgs))
+                      for line in open(os.path.join(pdir, "build-info-%s-%s.txt" % (device, variant)), encoding="utf-8"):
+                          if line.startswith("UPSTREAM_SHA="):
+                              prev_sha = line.strip().split("=", 1)[1]
+                              break
                   except Exception as e:
                       print("::warning::读取上一版本清单失败:", e)
 
@@ -1101,7 +1057,7 @@ jobs:
                           print("::warning::查询上游提交差异失败:", e)
 
                   out.append("\n---\n\n## 本次变更（相对 %s）\n\n" % prev)
-                  if not added and not removed and not lite_added and not lite_removed and not commits:
+                  if not added and not removed and not commits:
                       out.append("与上次编译无更改内容。\n")
                   else:
                       if commits:
@@ -1110,25 +1066,18 @@ jobs:
                               out.append("  %d. %s\n" % (idx, msg.replace("\n", " ").strip()))
                       else:
                           out.append("- 上游源码未变化\n")
-                      if full_enabled:
-                          out.append("- full 插件新增：%s\n" % (", ".join("`%s`" % p for p in added) if added else "无"))
-                          out.append("- full 插件移除：%s\n" % (", ".join("`%s`" % p for p in removed) if removed else "无"))
-                      else:
-                          out.append("- full 变体：暂停产出（北京时间 2027-01-21 00:00 起恢复）\n")
-                      out.append("- lite 插件新增：%s\n" % (", ".join("`%s`" % p for p in lite_added) if lite_added else "无"))
-                      out.append("- lite 插件移除：%s\n" % (", ".join("`%s`" % p for p in lite_removed) if lite_removed else "无"))
+                      out.append("- 插件新增：%s\n" % (", ".join("`%s`" % x for x in added) if added else "无"))
+                      out.append("- 插件移除：%s\n" % (", ".join("`%s`" % x for x in removed) if removed else "无"))
 
               with open(os.path.join(out_dir, "release-notes.md"), "w", encoding="utf-8") as f:
                   f.write("".join(out))
 
               tag = "%s-%s" % (device, stamp)
               assets = [os.path.join(out_dir, fn) for fn in sorted(os.listdir(out_dir)) if fn != "release-notes.md"]
-              title_variants = "full + lite" if full_enabled else "仅 lite"
-              # GitHub API 偶发 500 会导致整轮 release 失败；重试 3 次，避免已全部编译成功的固件缺失 Release
               for attempt in range(1, 4):
                   try:
                       subprocess.run(["gh", "release", "create", tag, *assets,
-                                      "--repo", repo, "--title", "%s · %s（%s）" % (labels[device], stamp, title_variants),
+                                      "--repo", repo, "--title", "%s · %s（单固件标准版）" % (labels[device], stamp),
                                       "--notes-file", os.path.join(out_dir, "release-notes.md")], check=True)
                       break
                   except subprocess.CalledProcessError:
@@ -1138,12 +1087,12 @@ jobs:
                       time.sleep(10)
               print("已发布", tag, "资产", len(assets), flush=True)
 
-              # 每机型只保留最近 2 次 Release
+              # 每机型只保留最近 1 次 Release（2027-01-02 用户要求：相当于全新仓库，仅保留最新一次）
               data = json.loads(gh("release", "list", "--repo", repo, "--limit", "100",
                                    "--json", "tagName,createdAt"))
               tags = sorted([r for r in data if r["tagName"].startswith(device + "-")],
                             key=lambda r: r["createdAt"], reverse=True)
-              for r in tags[2:]:
+              for r in tags[1:]:
                   print("删除旧 release:", r["tagName"], flush=True)
                   subprocess.run(["gh", "release", "delete", r["tagName"], "--repo", repo,
                                   "--yes", "--cleanup-tag"], check=False)
