@@ -170,11 +170,12 @@ jobs:
       LUSION_REF: ${{ needs.prepare.outputs.lusion_sha }}
       DO_RELEASE: ${{ inputs.release || true }}
       CHECK_ONLY: ${{ inputs.check_only || false }}
-      # ccache 编译缓存：6 个 job 共享同一上游 SHA，绝大多数 C/C++ 目标文件完全一致，
-      # 按机型持久化到 Actions Cache（full/lite 共享，命中率更高），后续编译可跳过
-      # toolchain/内核/不变包的重复编译。OpenWrt 的 rules.mk 强制 CCACHE_DIR=$(TOPDIR)/.ccache，
-      # 且关闭压缩（CCACHE_NOCOMPRESS=true），故缓存体积按 1500M 控制。
-      CCACHE_MAXSIZE: '1500M'
+      # ccache 编译缓存：同一 subtarget 的机型共享同一 toolchain/内核/包，绝大多数 C/C++ 目标文件一致。
+      # 原 1500M 按机型独立缓存时 100% 写满、cleanups 上万次、命中率仅 49%~55%；
+      # 改为按 subtarget 共享（zx279132 / zx279133）+ 3000M 上限（Actions 每仓库 10GB 配额内），
+      # 减少淘汰与同 subtarget 机型的重复编译。
+      # OpenWrt 的 rules.mk 强制 CCACHE_DIR=$(TOPDIR)/.ccache，且关闭压缩（CCACHE_NOCOMPRESS=true）。
+      CCACHE_MAXSIZE: '3000M'
       CCACHE_COMPILERCHECK: 'content'
 
     steps:
@@ -823,10 +824,11 @@ jobs:
         with:
           # OpenWrt rules.mk 强制 export CCACHE_DIR=$(TOPDIR)/.ccache，故缓存该目录
           path: zwrt/.ccache
-          # key 含 run_id 保证每次都能保存一份新缓存；restore-keys 按机型匹配最近一次（full/lite 共享）
-          key: zwrt-ccache-${{ matrix.device }}-${{ github.run_id }}
+          # key 含 run_id 保证每次都能保存一份新缓存；按 subtarget 共享，
+          # 同 subtarget 的 G7615V2 / F7005TV3 复用同一份缓存（full/lite 也共享）
+          key: zwrt-ccache-${{ env.SUBTARGET }}-${{ github.run_id }}
           restore-keys: |
-            zwrt-ccache-${{ matrix.device }}-
+            zwrt-ccache-${{ env.SUBTARGET }}-
 
       - name: 下载源码包
         if: ${{ env.CHECK_ONLY != 'true' }}
@@ -858,12 +860,14 @@ jobs:
           ccache -s || true
 
       - name: 保存 ccache 编译缓存
-        if: ${{ success() }}
+        # 每个 subtarget 仅由包最全的代表机型保存一份共享缓存，避免重复占用 Actions Cache 配额：
+        # zx279132 -> zte_g7615；zx279133 -> zte_g7615v2（F7005TV3 复用其缓存）
+        if: ${{ success() && matrix.device != 'zte_f7005tv3' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
           path: zwrt/.ccache
-          key: zwrt-ccache-${{ matrix.device }}-${{ github.run_id }}
+          key: zwrt-ccache-${{ env.SUBTARGET }}-${{ github.run_id }}
 
       - name: 收集产物（squashfs-sysupgrade.bin + initramfs.itb）
         if: ${{ env.CHECK_ONLY != 'true' }}
