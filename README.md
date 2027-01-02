@@ -3,7 +3,7 @@
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的**纯配置编译仓库**：不持有上游源码副本，每次构建实时拉取上游，按机型矩阵并行编译，产物发布到本仓库 Releases。
 
 **编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**（**2027-01-21 00:00 北京时间前临时仅产 lite，详见下方「编译策略」**）：
-- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理，含外部 FPGA 比特流上传导入界面）；**固件不预置 OEM FPGA bitstream，开机后由用户自行上传导入**（2027-01-02 起）；策略路由新增 `luci-app-prism`（默认 `enabled=0`，与 OpenClash 并存不抢占流量）
+- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理，含外部 FPGA 比特流上传导入界面）；**固件不预置 OEM FPGA bitstream，开机后由用户自行上传导入**（2027-01-02 起）；2027-01-02 起不再编入 Prism，代理仅 OpenClash
 - **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen` 与 **`zmeshd` / `luci-app-zmesh`**（共 7 项；Mesh 主控与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）。**FTTR 自 2027-01-01 起在 lite 版同样保留，但仅 G7615 / G7615V2 具备**；**自 2027-01-02 起所有机型均不内置 OEM FPGA bitstream**，G7615 开机后在 LuCI「FTTR」页面自行上传单个 `fpga_firmware*.bin` 或三合一 `.tar.gz` 自动匹配激活（G7615V2 为 ZX279201 ASIC，无外挂 FPGA；F7005TV3 不含 FTTR/FPGA）。工作流在 `make defconfig` 后按机型做包归属硬校验，并断言固件中无预置 `fpga_firmware*.bin`
 
 上游板级 `DEVICE_PACKAGES` 默认携带的 `prplmesh` / `prplmesh-helper` 已通过 `plugins.conf` 强制关闭，由 `zmeshd` 替代（避免两套 IEEE 1905.1 控制面并存）。两套均默认使用 **Lusion 玻璃拟态主题**（每次编译自动同步 [cheneylaw/luci-theme-lusion](https://github.com/cheneylaw/luci-theme-lusion) `main` 最新）。
@@ -66,7 +66,6 @@ ZWRT-AutoBuild-nnp/
 | 家庭网络 | `luci-app-arpbind` | 上游 | IP/MAC 绑定防蹭网（网络 → IP/MAC 绑定） |
 | 系统运维 | `luci-app-autoreboot`、`luci-app-filemanager` | 上游 | 定时重启；网页上传/下载文件，便于传 OpenClash 规则与备份配置 |
 | 代理 | `luci-app-openclash` | 上游 luci feed（`fxfall/luci`） | OpenClash 代理（LuCI「服务 → OpenClash」，内置，无需外部源） |
-| 智能策略路由 | `luci-app-prism` | 上游 `package/fxfall/luci-app-prism` v2.0.0-r32 | Prism 双内核（Mihomo + sing-box）+ NPU direct-TUN（LuCI「服务 → Prism」），默认 `enabled=0`；需时启用，勿与 OpenClash 同时开启 |
 | 代理内核 | `/etc/openclash/core/clash_meta` | `vernesong/OpenClash` core 分支 `master/meta/clash-linux-arm64.tar.gz` | Mihomo(Meta) 预编译 arm64 内核随固件内置，版本与 `core_version` 一致，刷机后离线即可启动 |
 | IPTV/媒体 | `xupnpd` | 上游 packages feed（源码 `clark15b/xupnpd`） | 轻量 DLNA/UPnP 媒体服务器，配合 `luci-app-zte-iptv` 把 IPTV 组播/单播经 udpxy 转成内网可播放的流；依赖 `liblua + libopenssl` |
 | IPTV/媒体 | `luci-app-xupnpd` | `Kuron88/luci-app-xupnpd`（main） | XUPnPD 的 LuCI 管理界面（"服务 → XUPNP IPTV"），可开关服务、编辑 M3U 列表、跳转自带 web 页面（端口 4044） |
@@ -92,7 +91,7 @@ ZWRT-AutoBuild-nnp/
 **本地补丁**（构建时由 workflow 注入，见 `.github/workflows/build-firmware.yml`）：
 - `zte_g7615v2` 电信版（vid=77）DTS 灯位修正（上游 issue [#414](https://github.com/fxfall/ZWRT/issues/414)）：电源灯 `gpio1.6`、无线灯 `gpio1.13`、WPS 灯 `gpio0.6`，依据社区实机验证修正上游沿用联通版导致的电源/无线互换与 WPS 引脚无灯问题。
 
-> 代理/策略路由内置 OpenClash（含 Mihomo(Meta) 内核）与 Prism（v2.0.0-r32），两者默认均为关闭状态，按需在 LuCI 启用，勿同时开启。
+> 代理仅内置 OpenClash（含 Mihomo(Meta) 内核），默认关闭、按需在 LuCI 启用；自 2027-01-02 起不再编入 Prism。
 > 每次构建的精确包清单见该次 Release 的 `packages-<机型>-full.txt` / `packages-<机型>-lite.txt` 附件。
 
 > 主题：Lusion（默认，随每次编译同步 `cheneylaw/luci-theme-lusion` `main` 最新，同步 commit 记录在 `build-info.txt` 的 `LUSION_SHA`）；保留系统默认 bootstrap 兜底。若该主题仓库消失、不可访问或版本号非法，编译会自动移除主题并降级恢复系统默认主题（bootstrap/argon），不会中断构建。主题首页的编译时间显示由 `scripts/inject-build-time-lusion.py` 在每次同步后自动适配注入，无需手工维护。
@@ -145,7 +144,7 @@ Actions → `Build ZWRT Firmware` → `Run workflow`：
 4. `*-initramfs.itb` → U-Boot 首次刷入 / 救砖（内存引导，不写闪存）
 5. 刷后首次登录**立即修改密码**（默认 `192.168.1.1`，root，空密码）
 
-> 代理/策略路由内置 OpenClash 与 Prism，均默认关闭，按需启用。
+> 代理仅内置 OpenClash，默认关闭，按需启用（不再编入 Prism）。
 >
 > OpenClash 的 Mihomo(Meta) 内核已随固件内置于 `/etc/openclash/core/clash_meta`，无需在 LuCI 首次联网下载；后续内核大版本更新可在 LuCI → OpenClash 页面手动检查更新。
 >
