@@ -846,7 +846,7 @@ jobs:
           cd zwrt
           grep -q '^CONFIG_CCACHE=y$' .config || { echo '::error::ccache 未生效'; exit 1; }
           export CCACHE_DIR="$PWD/.ccache"
-          ccache -M "${CCACHE_MAXSIZE:-1500M}"
+          ccache -M "${CCACHE_MAXSIZE:-3000M}"
           ccache -s || true
           # 必须让 OpenWrt 顶层 make 自行调度 tools、toolchain、package 的完整依赖，
           # 不能提前单独编译目标包（会缺少 toolchain/install 等前置阶段）。
