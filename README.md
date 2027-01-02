@@ -18,7 +18,7 @@
 | `zte_g7615v2` | ZTE ZXHN G7615V2（电信/联通 FTTR 主网关，电信版已实机验证） | ZX279133 | sysupgrade + initramfs |
 | `zte_f7005tv3` | ZTE ZXHN F7005TV3（电信 10G-EPON 光猫） | ZX279133 | sysupgrade + initramfs |
 
-**F7005TV3 lite 机型精简（2027-01-01 用户约定）**：仅该机型的精简版额外应用 [`plugins-zte_f7005tv3-lite.conf`](plugins-zte_f7005tv3-lite.conf)，在通用精简版基础上只移除 **AdGuard Home 去广告**（`adguardhome` / `luci-app-adguardhome`），其余 16 项插件保持不变（含 Lusion 主题、OpenClash、`luci-app-zte-oc` 频率调节、ZTE PON/SQM 界面、运维工具等）；G7615 / G7615V2 与所有机型的 full 全插件版不受影响（2027-01-21 00:00 恢复 full 后 F7005TV3 full 仍保持原插件集）。
+**F7005TV3 去广告（2027-01-02 用户约定）**：自下一轮编译起，F7005TV3 与 G7615 / G7615V2 一致，三机型单固件标准版均编入 **AdGuard Home**（`adguardhome` / `luci-app-adguardhome`，UCI 默认 `enabled=0`）；[`plugins-zte_f7005tv3-lite.conf`](plugins-zte_f7005tv3-lite.conf) 已清空关闭项，不再移除任何插件。
 
 机型清单唯一数据源是 [`targets.conf`](targets.conf)，工作流自动生成矩阵。按上游 `pon-onus.mk` 的 subtarget 条件选择：`zte_g7615` 属 `zte/zx279132`，`zte_g7615v2` 与 `zte_f7005tv3` 属 `zte/zx279133`，产物目录按机型取 `bin/targets/zte/<subtarget>/`。
 
@@ -117,7 +117,7 @@ ZWRT-AutoBuild-nnp/
 
 **机型专属插件**：新建 `plugins-<device_id>.conf`（`device_id` 与 `targets.conf` 一致），写法同上，构建时自动追加到通用清单之后并一并校验。例如 `plugins-zte_g7615v2.conf` 只对 G7615V2 生效。
 
-**机型专属精简版清单**：新建 `plugins-<device_id>-lite.conf`，仅对该机型的 lite 变体在通用与机型专属清单之后合并（full 不读取）。其中 `-包名` 会覆盖通用清单中的 `=y` 并经 `make defconfig` 反向校验，用于单机型精简（当前仅 `plugins-zte_f7005tv3-lite.conf`，移除 AdGuard Home 两项）。
+**机型专属关闭清单**：`plugins-<device_id>-lite.conf` 仅对对应机型在通用与机型专属清单之后合并，其中 `-包名` 会覆盖通用清单中的 `=y` 并经 `make defconfig` 反向校验，用于单机型精简；当前 `plugins-zte_f7005tv3-lite.conf` 已清空（F7005TV3 自 2027-01-02 起同样保留 AdGuard Home，三机型插件集一致）。
 
 > 无需手工维护变更记录：下次构建起 Release Notes 会自动与上一版本对比生成变更段落。
 
