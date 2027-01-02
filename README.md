@@ -32,7 +32,7 @@
 - **实时源码**：固定追踪 `fxfall/ZWRT` 的 `master` 分支，每次 `git clone --depth 1 --branch master` 拉取当次最新 commit 并记录 SHA
 - **插件校验**：编译前逐包校验，包名写错约 10 分钟内 `::error::` 退出，不会白等一小时
 - **产物**：每机型产出 full / lite 两套 `*-squashfs-sysupgrade.bin` 与 `*-initramfs.itb`（文件名以 `-full` / `-lite` 区分），各附 `SHA256SUMS-full.txt` / `SHA256SUMS-lite.txt`、`packages-<机型>-<变体>.txt`、`build-info-<机型>-<变体>.txt`
-- **编译时间说明（2027-01-01 起）**：`build-info-<机型>-<变体>.txt` 记录 `BUILD_STARTED_AT` / `BUILD_FINISHED_AT`（北京时间，精确到秒）、`BUILD_DURATION`（单项完整耗时，含依赖安装、源码下载与打包）、`BUILD_DURATION_SEC` 与 `GITHUB_RUN_ID`；Release Notes 同步展示编译起止时刻与耗时，时间与耗时说明固定为 Asia/Shanghai（UTC+8）。**固件系统内**通过 `files/etc/uci-defaults/99_build_time` 在首次启动时把编译时间写入 `/etc/openwrt_release` 的 `DISTRIB_DESCRIPTION` 并新增 `BUILD_TIME` / `BUILD_STAMP` / `BUILD_DEVICE` / `BUILD_VARIANT` / `BUILD_RUN_ID` 字段，同时在 `/etc/banner` 追加一行——刷机后 LuCI「状态 → 系统信息」的「固件版本」栏与 SSH 登录提示均可直接看到编译时间
+- **编译时间说明（2027-01-01 起）**：`build-info-<机型>-<变体>.txt` 记录 `BUILD_STARTED_AT` / `BUILD_FINISHED_AT`（北京时间，精确到秒）、`BUILD_DURATION`（单项完整耗时，含依赖安装、源码下载与打包）、`BUILD_DURATION_SEC` 与 `GITHUB_RUN_ID`；Release Notes 同步展示编译起止时刻与耗时，时间与耗时说明固定为 Asia/Shanghai（UTC+8）。**固件系统内**通过 `files/etc/uci-defaults/99_build_time` 在首次启动时把编译时间写入 `/etc/openwrt_release` 的 `DISTRIB_DESCRIPTION` 并新增 `BUILD_TIME` / `BUILD_STAMP` / `BUILD_DEVICE` / `BUILD_VARIANT` / `BUILD_RUN_ID` 字段，同时在 `/etc/banner` 追加一行——刷机后 LuCI「状态 → 概览」的「固件版本」栏、Lusion 首页顶部固件信息行与 SSH 登录提示均可直接看到编译时间；保留配置升级时会剥离旧时间后缀并刷新为当前批次，不会滞留旧批次时间。**Lusion 首页注入**（`scripts/inject-build-time-lusion.py`）在编译期对本轮锁定的主题版本动态打补丁，从 `board.release.description` 读取编译时间，因此 Lusion 每次更新都会自动重新适配；锚点失效时告警并将 `LUSION_BUILD_TIME_INJECTED=false` 记入 `build-info.txt`，不中断编译
 - **Release**：每机型 1 个 Release，正常含 full + lite 两套固件（共 10 个资产；暂停 full 期间每 Release 5 个资产，仅 lite）；tag 格式 `<机型>-<yymmdd-HHMM>`，**每机型自动只保留最近 2 次**，更早的连同 tag 一起删除
 - **Artifact**：保留 30 天，便于 Release 之外的临时取用
 
@@ -95,7 +95,7 @@ ZWRT-AutoBuild-nnp/
 > 代理/策略路由内置 OpenClash（含 Mihomo(Meta) 内核）与 Prism（v2.0.0-r32），两者默认均为关闭状态，按需在 LuCI 启用，勿同时开启。
 > 每次构建的精确包清单见该次 Release 的 `packages-<机型>-full.txt` / `packages-<机型>-lite.txt` 附件。
 
-> 主题：Lusion（默认，随每次编译同步 `cheneylaw/luci-theme-lusion` `main` 最新，同步 commit 记录在 `build-info.txt` 的 `LUSION_SHA`）；保留系统默认 bootstrap 兜底。若该主题仓库消失、不可访问或版本号非法，编译会自动移除主题并降级恢复系统默认主题（bootstrap/argon），不会中断构建。
+> 主题：Lusion（默认，随每次编译同步 `cheneylaw/luci-theme-lusion` `main` 最新，同步 commit 记录在 `build-info.txt` 的 `LUSION_SHA`）；保留系统默认 bootstrap 兜底。若该主题仓库消失、不可访问或版本号非法，编译会自动移除主题并降级恢复系统默认主题（bootstrap/argon），不会中断构建。主题首页的编译时间显示由 `scripts/inject-build-time-lusion.py` 在每次同步后自动适配注入，无需手工维护。
 
 ## Release 说明与版本变更记录
 
