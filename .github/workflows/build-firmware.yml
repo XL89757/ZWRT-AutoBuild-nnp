@@ -444,6 +444,20 @@ jobs:
             echo "::endgroup::"
           done < ../cfg/packages.extra.conf
 
+      - name: Lusion 首页注入编译时间（编译期随主题版本自动适配）
+        # 99_build_time 把编译时间写入 /etc/openwrt_release 的 DISTRIB_DESCRIPTION，
+        # 而 Lusion 首页 heroHtml() 默认只显示 distribution + version，不显示 description。
+        # 本步骤对「本轮锁定的 Lusion 版本」动态打补丁，追加从 board.release.description
+        # 提取的编译时间；Lusion 每次更新都会重新适配，锚点失效时告警并记入 build-info。
+        if: ${{ env.LUSION_AVAILABLE == 'true' }}
+        run: |
+          set -euo pipefail
+          OUT=$(python3 cfg/scripts/inject-build-time-lusion.py \
+            zwrt/package/extra/luci-theme-lusion/htdocs/luci-static/resources/view/lusion/overview.js)
+          echo "$OUT"
+          echo "$OUT" | grep '^LUSION_BUILD_TIME_INJECTED=' >> "$GITHUB_ENV" || \
+            echo "LUSION_BUILD_TIME_INJECTED=false" >> "$GITHUB_ENV"
+
       - name: 初始化 feeds
         timeout-minutes: 15
         run: |
@@ -748,6 +762,7 @@ jobs:
           echo "STAMP=${STAMP}" >> "build-info-${DEVICE}-${VARIANT}.txt"
           echo "LUSION_SHA=${LUSION_SHA:-}" >> "build-info-${DEVICE}-${VARIANT}.txt"
           echo "LUSION_AVAILABLE=${LUSION_AVAILABLE:-true}" >> "build-info-${DEVICE}-${VARIANT}.txt"
+          echo "LUSION_BUILD_TIME_INJECTED=${LUSION_BUILD_TIME_INJECTED:-false}" >> "build-info-${DEVICE}-${VARIANT}.txt"
           echo "OAF_DB_SHA=${OAF_DB_SHA:-}" >> "build-info-${DEVICE}-${VARIANT}.txt"
           echo "LITE_EXCLUDES=$(tr '\n' ',' < /tmp/lite-excludes.txt)" >> "build-info-${DEVICE}-${VARIANT}.txt"
           echo "DISABLED_PACKAGES=$(grep '^-' /tmp/plugin-list.txt | sed 's/^-//' | tr '\n' ',')" >> "build-info-${DEVICE}-${VARIANT}.txt"
