@@ -3,7 +3,7 @@
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的**纯配置编译仓库**：不持有上游源码副本，每次构建实时拉取上游，按机型矩阵并行编译，产物发布到本仓库 Releases。
 
 **编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**（**2027-01-21 00:00 北京时间前临时仅产 lite，详见下方「编译策略」**）：
-- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理，含外部 FPGA 比特流上传导入界面）；**固件不预置 OEM FPGA bitstream，开机后由用户自行上传导入**（2027-01-02 起）；2027-01-02 起不再编入 Prism，代理仅 OpenClash
+- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理，含外部 FPGA 比特流上传导入界面）；**固件不预置 OEM FPGA bitstream，开机后由用户自行上传导入**（2027-01-02 起）；2027-01-02 起不再编入 Prism
 - **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen` 与 **`zmeshd` / `luci-app-zmesh`**（共 7 项；Mesh 主控与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）。**FTTR 自 2027-01-01 起在 lite 版同样保留，但仅 G7615 / G7615V2 具备**；**自 2027-01-02 起所有机型均不内置 OEM FPGA bitstream**，G7615 开机后在 LuCI「FTTR」页面自行上传单个 `fpga_firmware*.bin` 或三合一 `.tar.gz` 自动匹配激活（G7615V2 为 ZX279201 ASIC，无外挂 FPGA；F7005TV3 不含 FTTR/FPGA）。工作流在 `make defconfig` 后按机型做包归属硬校验，并断言固件中无预置 `fpga_firmware*.bin`
 
 上游板级 `DEVICE_PACKAGES` 默认携带的 `prplmesh` / `prplmesh-helper` 已通过 `plugins.conf` 强制关闭，由 `zmeshd` 替代（避免两套 IEEE 1905.1 控制面并存）。两套均默认使用 **Lusion 玻璃拟态主题**（每次编译自动同步 [cheneylaw/luci-theme-lusion](https://github.com/cheneylaw/luci-theme-lusion) `main` 最新）。
