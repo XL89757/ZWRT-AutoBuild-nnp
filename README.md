@@ -3,8 +3,8 @@
 基于 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的**纯配置编译仓库**：不持有上游源码副本，每次构建实时拉取上游，按机型矩阵并行编译，产物发布到本仓库 Releases。
 
 **编译固定追踪上游 `master` 分支**（自研开源 NNP 原生 NPU 可编程微码卸载栈；2026-12-31 上游已移除 `nnp` / `next` 等分支，仅保留 `master` 作为唯一主线，后续编译统一以 `master` 为准）。机型、插件清单、编译策略与主仓库完全一致。**每个机型每次编译 2 套固件**（**2027-01-21 00:00 北京时间前临时仅产 lite，详见下方「编译策略」**）：
-- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理）；**仅 G7615 内置 OEM FPGA bitstream 三候选**（`/lib/firmware/zte/fpga_firmware*.bin`，按板载 FPGA 自动匹配）；策略路由新增 `luci-app-prism`（默认 `enabled=0`，与 OpenClash 并存不抢占流量）
-- **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen` 与 **`zmeshd` / `luci-app-zmesh`**（共 7 项；Mesh 主控与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）。**FTTR 自 2027-01-01 起在 lite 版同样保留，但仅 G7615 / G7615V2 具备**；**OEM FPGA bitstream 三候选仅 G7615 内置**（G7615V2 为 ZX279201 ASIC，无外挂 FPGA，严禁注入；F7005TV3 不含 FTTR/FPGA）。工作流在 `make defconfig` 后按机型做包归属硬校验，并对 FPGA 文件做 SHA256 + 机型双重校验
+- **全插件版（full）**：保留全部插件，代理仅 OpenClash；含 Mesh 主控 `zmeshd` + `luci-app-zmesh`（LuCI「网络 → Mesh Network」，首次启动默认关闭保护，需时手动启用）；G7615V2 / G7615 包含 `zte-fttrd` + `luci-app-zte-fttr`（FTTR 下行与光拓扑管理，含外部 FPGA 比特流上传导入界面）；**固件不预置 OEM FPGA bitstream，开机后由用户自行上传导入**（2027-01-02 起）；策略路由新增 `luci-app-prism`（默认 `enabled=0`，与 OpenClash 并存不抢占流量）
+- **精简版（lite）**：在全插件版基础上移除 IPTV 全套（`luci-app-zte-iptv`、`xupnpd` / `luci-app-xupnpd` / `luci-app-udpxy`）、`luci-app-lumen` 与 **`zmeshd` / `luci-app-zmesh`**（共 7 项；Mesh 主控与 IPTV 仅 full 保留；剔除项显式写 `# CONFIG_PACKAGE_xxx is not set`，覆盖上游板级默认包）。**FTTR 自 2027-01-01 起在 lite 版同样保留，但仅 G7615 / G7615V2 具备**；**自 2027-01-02 起所有机型均不内置 OEM FPGA bitstream**，G7615 开机后在 LuCI「FTTR」页面自行上传单个 `fpga_firmware*.bin` 或三合一 `.tar.gz` 自动匹配激活（G7615V2 为 ZX279201 ASIC，无外挂 FPGA；F7005TV3 不含 FTTR/FPGA）。工作流在 `make defconfig` 后按机型做包归属硬校验，并断言固件中无预置 `fpga_firmware*.bin`
 
 上游板级 `DEVICE_PACKAGES` 默认携带的 `prplmesh` / `prplmesh-helper` 已通过 `plugins.conf` 强制关闭，由 `zmeshd` 替代（避免两套 IEEE 1905.1 控制面并存）。两套均默认使用 **Lusion 玻璃拟态主题**（每次编译自动同步 [cheneylaw/luci-theme-lusion](https://github.com/cheneylaw/luci-theme-lusion) `main` 最新）。
 
@@ -72,7 +72,7 @@ ZWRT-AutoBuild-nnp/
 | IPTV/媒体 | `luci-app-xupnpd` | `Kuron88/luci-app-xupnpd`（main） | XUPnPD 的 LuCI 管理界面（"服务 → XUPNP IPTV"），可开关服务、编辑 M3U 列表、跳转自带 web 页面（端口 4044） |
 | IPTV/媒体 | `luci-app-udpxy` | 上游 luci feed | 组播转 HTTP 单播，与 IPTV / XUPnPD 配套 |
 | ZTE 功能（仅 full） | `luci-app-zte-iptv` | 上游 `package/zte` | IPTV 组播/桥接管理（lite 精简版在 `plugins-lite.exclude.conf` 中剔除） |
-| ZTE 功能（G7615V2 / G7615 专属，full 与 lite 均含） | `luci-app-zte-fttr`、`zte-fttrd` | 上游 `package/zte` | FTTR 下行与光拓扑管理，含 `zte-fttr-fw-extract` 外部 FPGA 比特流导入；**仅 G7615（ZX279132 + 外挂 FPGA）在固件 `/lib/firmware/zte/` 内置 `fpga_firmware.bin` / `fpga_firmware_zg.bin` / `fpga_firmware_zg_5.bin` 三候选**（Xilinx XC7A100T / 紫光同创 PG2L100H / PG2L100H-5，启动时按板载芯片自动试探、SPI 就绪与光发射关闭校验，不匹配则保持 FPGA 复位，不会误烧死机）。G7615V2 为 ZX279201 ASIC，无 bitstream；F7005TV3 无 FTTR。工作流按 `make defconfig` 结果与文件清单做机型归属硬校验 |
+| ZTE 功能（G7615V2 / G7615 专属，full 与 lite 均含） | `luci-app-zte-fttr`、`zte-fttrd` | 上游 `package/zte` | FTTR 下行与光拓扑管理，含 `zte-fttr-fw-extract` 外部 FPGA 比特流导入界面；**固件自 2027-01-02 起不预置任何 `fpga_firmware*.bin`**，G7615（ZX279132 + 外挂 FPGA）开机后在 LuCI「FTTR」页面上传单个 `.bin` 或三合一 `.tar.gz`（支持 `fpga_firmware.bin` / `fpga_firmware_zg.bin` / `fpga_firmware_zg_5.bin` 三槽位，自动探测型号、4 寄存器活检并持久化至 `/lib/firmware/zte/`；未导入时 FPGA 保持复位并关断 1490nm 激光，安全待机，不影响外网口）。G7615V2 为 ZX279201 ASIC，无外挂 FPGA；F7005TV3 无 FTTR。工作流按 `make defconfig` 结果与文件清单做机型归属硬校验，并断言无预置 bitstream |
 | ZTE 功能 | `luci-app-zte-pon` | 上游 `package/zte` | ZX279133 原生 PON v3.0 光链路/光功率管理 |
 | ZTE 功能 | `luci-app-zte-sqm` | 上游 `package/zte` | ZX279133/279132 NPU 硬件 SQM v6.1 限速（依赖 `sqm-npu-policy`） |
 | SQM 应用规则库 | `/etc/sqm-npu/oaf.db` | 本仓库 `files/etc/sqm-npu/oaf.db`（M-OS 26.12.08，由上游 `compile-oaf-db.py` 编译） | ZOAF v2 外部应用特征库，887 应用 / 1466 条域名规则 / 16 分类；随固件内置，消除「oaf.db 未安装，应用识别回退为端口/协议分类」警告，刷机即启用七层应用识别与 Q0–Q7 队列划分；可在 LuCI「网络 → ZTE SQM → 规则中心」替换或补充 `custom_oaf.cfg` |
@@ -83,7 +83,7 @@ ZWRT-AutoBuild-nnp/
 | 运维 | `luci-app-lumen` | 上游 `package/fxfall/luci-app-lumen` | 纯 C11 的 DDNS / 证书 / 反代 / 端口转发 / 备份一体面板 |
 | 去广告 | `adguardhome`、`luci-app-adguardhome` | 本仓库 `packages/adguardhome`（官方 v1.0.3 arm64 预编译）+ 固定 feeds `fxfall/luci` | 全屋 DNS 级广告/追踪拦截，带过滤统计、上游 DNS、加密 DNS、客户端名单；LuCI「服务 → AdGuard Home」可见可配置；UCI 默认 `enabled=0`，启用时由 AGH 接管 DNS 53 端口 |
 
-**机型专属插件**（`plugins-<device_id>.conf`，自动合并到通用清单之后）：`zte_g7615v2` 与 `zte_g7615` 各加 `luci-app-zte-fttr`（**full 与 lite 均保留**；配套 `zte-fttrd` 与板级 `kmod-zte-zx279132-fpga` / `kmod-zte-zx279201`）；**OEM FPGA bitstream 三候选仅注入 `zte_g7615`**（`files/g7615-fpga/g7615-fpga-all3.tar.gz`，SHA256 逐文件校验）；`zte_f7005tv3` 无机型专属插件、不含 FTTR/FPGA。
+**机型专属插件**（`plugins-<device_id>.conf`，自动合并到通用清单之后）：`zte_g7615v2` 与 `zte_g7615` 各加 `luci-app-zte-fttr`（**full 与 lite 均保留**；配套 `zte-fttrd` 与板级 `kmod-zte-zx279132-fpga` / `kmod-zte-zx279201`）；**自 2027-01-02 起不再注入任何 OEM FPGA bitstream**（`files/g7615-fpga/g7615-fpga-all3.tar.gz` 仅作备份留存，工作流不引用，开机后由用户在 LuCI「FTTR」页面自行上传导入）；`zte_f7005tv3` 无机型专属插件、不含 FTTR/FPGA。
 
 **内置资源**（构建时合入 rootfs，见 `.github/workflows/build-firmware.yml`）：
 - SQM OAF 应用规则库 `/etc/sqm-npu/oaf.db`：上游 ZWRT 默认「零内置规则」，未安装时 `sqm-npu-ctl` 会提示「外部规则库 oaf.db 未安装，应用识别回退为端口/协议分类」。本仓库预置 M-OS 26.12.08 的 ZOAF v2 规则库（887 应用 / 1466 条域名规则 / 16 分类，37,796 B），由上游 `package/zte/sqm-npu-policy/scripts/compile-oaf-db.py` 编译并可逐字节复现；构建时校验 ZOAF 头与 CRC32，SHA256 记入 `build-info-*.txt` 的 `OAF_DB_SHA`。
