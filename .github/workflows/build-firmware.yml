@@ -543,8 +543,8 @@ jobs:
             done < "$EXTRA"
           fi
           # 机型专属关闭清单（2027-01-02 起不再区分 full/lite，统一单固件标准版）：
-          # 沿用 2027-01-01 用户确认的机型规则：仅 F7005TV3 关闭 AdGuard Home 两项，
-          # 合并顺序在通用与机型专属之后，'-' 项可覆盖前面的 =y。
+          # 2027-01-02 用户要求：F7005TV3 同样编入 AdGuard Home，当前清单无关闭项，
+          # 三机型统一保留通用 plugins.conf 全部插件；'-' 项可覆盖前面的 =y。
           EXTRA_DISABLE="../cfg/plugins-${DEVICE}-lite.conf"
           if [ "$DEVICE" = "zte_f7005tv3" ] && [ -f "$EXTRA_DISABLE" ]; then
             while IFS= read -r line || [ -n "$line" ]; do
@@ -554,7 +554,7 @@ jobs:
             done < "$EXTRA_DISABLE"
           fi
 
-          # '-包名' 强制关闭项覆盖前面合并的同名正向条目（例如 F7005TV3 lite 关闭 AdGuard Home）；
+          # '-包名' 强制关闭项覆盖前面合并的同名正向条目（例如机型专属精简关闭项）；
           # 保留 '-包名' 行用于写 not set、反向校验与 DISABLED_PACKAGES 记录，
           # 同时避免后面的「插件生效校验」误报已显式关闭的包未生效。
           cp /tmp/plugin-list.txt /tmp/plugin-list-raw.txt
