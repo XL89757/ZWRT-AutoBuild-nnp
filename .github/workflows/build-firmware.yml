@@ -807,10 +807,11 @@ jobs:
           BUILD_RUN_ID='${GITHUB_RUN_ID:-}'
           [ -f /etc/openwrt_release ] || exit 0
           . /etc/openwrt_release
-          case "\$DISTRIB_DESCRIPTION" in
-            *'编译时间'*) ;;
-            *) DISTRIB_DESCRIPTION="\${DISTRIB_DESCRIPTION:-ZWRT}（编译时间 \${BUILD_TIME}，北京时间）" ;;
-          esac
+          # 保留配置升级时 /etc/openwrt_release 可能仍带上一批的编译时间，
+          # 先剥离旧后缀再写入当前批次时间，避免一直显示旧时间。
+          DISTRIB_DESCRIPTION="\${DISTRIB_DESCRIPTION:-ZWRT}"
+          DISTRIB_DESCRIPTION="\${DISTRIB_DESCRIPTION%%（编译时间 *}"
+          DISTRIB_DESCRIPTION="\${DISTRIB_DESCRIPTION}（编译时间 \${BUILD_TIME}，北京时间）"
           awk -v desc="\$DISTRIB_DESCRIPTION" '
             /^DISTRIB_DESCRIPTION=/ { print "DISTRIB_DESCRIPTION=\047" desc "\047"; next }
             { print }
@@ -824,7 +825,10 @@ jobs:
           BUILD_VARIANT='\$BUILD_VARIANT'
           BUILD_RUN_ID='\$BUILD_RUN_ID'
           EOR
-          [ -f /etc/banner ] && echo " 编译时间: \$BUILD_TIME (Asia/Shanghai) | 批次 \$BUILD_STAMP | \$BUILD_DEVICE \$BUILD_VARIANT" >> /etc/banner
+          [ -f /etc/banner ] && {
+            sed -i '/^ 编译时间: /d' /etc/banner
+            echo " 编译时间: \$BUILD_TIME (Asia/Shanghai) | 批次 \$BUILD_STAMP | \$BUILD_DEVICE \$BUILD_VARIANT" >> /etc/banner
+          }
           exit 0
           EOF
           chmod +x zwrt/files/etc/uci-defaults/99_build_time
