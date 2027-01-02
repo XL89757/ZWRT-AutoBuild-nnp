@@ -530,6 +530,9 @@ jobs:
             # 拉入 rust/host（其 bootstrap 需从 CI 下载 LLVM，404 失败）。
             # 关闭后 ruby 以 --disable-yjit 构建，不再依赖 rust，OpenClash 不受影响。
             echo '# CONFIG_RUBY_ENABLE_YJIT is not set'
+            # 2027-01-02 用户要求：自下一轮编译起不再编入 Prism（代理仅 OpenClash），
+            # 显式 not set 覆盖任何板级默认 y（full/lite 均生效）
+            echo '# CONFIG_PACKAGE_luci-app-prism is not set'
             # 启用 ccache（上游 config/Config-devel.in 中 CCACHE 依赖 DEVEL，缺 DEVEL 会被 defconfig 丢弃）
             echo 'CONFIG_DEVEL=y'
             echo 'CONFIG_CCACHE=y'
